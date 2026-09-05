@@ -18,6 +18,6 @@ cp "$project_root/Resources/AppIcon.icns" "$app_path/Contents/Resources/AppIcon.
 cp -R "$binary_dir/QuotaPeek_QuotaPeekCore.bundle" "$app_path/Contents/Resources/"
 cp -R "$binary_dir/QuotaPeek_QuotaPeek.bundle" "$app_path/Contents/Resources/"
 cp -R "$project_root/Resources/en.lproj" "$project_root/Resources/zh-Hans.lproj" "$project_root/Resources/zh-Hant.lproj" "$app_path/Contents/Resources/"
-codesign --force --sign - --identifier com.jamie.tokenplanbar "$app_path"
+codesign --force --sign - --identifier com.jamie.quotapeek "$app_path"
 codesign --verify --strict "$app_path"
 printf '已构建：%s\n' "$app_path"

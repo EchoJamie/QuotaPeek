@@ -4,7 +4,7 @@ import LocalAuthentication
 import QuotaPeekCore
 
 enum Keychain {
-    private static let service = "com.jamie.tokenplanbar.credentials"
+    private static let service = "com.jamie.quotapeek.credentials"
     static func read(_ provider: Provider, interactive: Bool = false) throws -> String? {
         var query = base(provider)
         query[kSecReturnData as String] = true

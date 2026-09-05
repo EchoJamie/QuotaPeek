@@ -4,7 +4,7 @@ macOS 菜单栏额度查看工具，支持 Codex、MiniMax Token Plan 与 DeepSe
 
 通过一个菜单栏入口查看关注指标，点击后展示三平台总览、重置时间和更新时间。
 
-项目目录、Swift Package 与应用可执行文件统一命名为 `QuotaPeek`，核心模块为 `QuotaPeekCore`。为兼容已有安装，Bundle ID 保持 `com.jamie.tokenplanbar`，钥匙串服务名保持 `com.jamie.tokenplanbar.credentials`，确保继续使用原有偏好设置与凭据。
+项目目录、Swift Package 与应用可执行文件统一命名为 `QuotaPeek`，核心模块为 `QuotaPeekCore`。Bundle ID 为 `com.jamie.quotapeek`，钥匙串服务名为 `com.jamie.quotapeek.credentials`。早期开发版的偏好设置与钥匙串凭据不自动迁移；升级后需重新配置服务商连接、提醒和开机启动。
 
 ## 功能
 

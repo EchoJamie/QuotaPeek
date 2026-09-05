@@ -13,7 +13,7 @@ const tokens = {
   SOURCE_NAV: config.repositoryURL ? externalLink(config.repositoryURL, 'GitHub ↗', 'source-link') : '',
   SOURCE_FOOTER: config.repositoryURL ? externalLink(config.repositoryURL, '源代码 ↗') : '<a href="#setup">使用指南</a>',
   DOWNLOAD_BUTTON: config.downloadURL
-    ? externalLink(config.downloadURL, '下载 macOS 安装包 <span aria-hidden="true">↓</span>', 'button primary')
+    ? externalLink(config.downloadURL, '下载 QuotaPeek <span aria-hidden="true">↓</span>', 'button primary')
     : config.releasesURL
       ? externalLink(config.releasesURL, '前往 GitHub 发布页 <span aria-hidden="true">↗</span>', 'button primary')
       : '<span class="release-pending">安装包准备中</span>',

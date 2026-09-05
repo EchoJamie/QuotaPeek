@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="QuotaPeek 是轻量的 macOS 菜单栏额度工具。在状态栏直接查看 Codex、MiniMax 的剩余百分比，以及 DeepSeek API 余额。">
+  <meta name="description" content="量见（QuotaPeek）是轻量的 macOS 菜单栏额度工具。在状态栏直接查看 Codex、MiniMax 的剩余百分比，以及 DeepSeek API 余额。">
   <meta name="theme-color" content="#f6f7f8">
-  <meta property="og:title" content="QuotaPeek · 额度余量，抬眼就看见">
+  <meta property="og:title" content="QuotaPeek · 量见 · 额度余量，抬眼就看见">
   <meta property="og:description" content="把 Codex、MiniMax 和 DeepSeek 的额度，放到 Mac 菜单栏。">
   <meta property="og:type" content="website">
-  <title>QuotaPeek — 额度余量，抬眼就看见</title>
+  <title>QuotaPeek · 量见 — 额度余量，抬眼就看见</title>
   <link rel="icon" href="/assets/app-icon.png" type="image/png">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -16,16 +16,16 @@
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <header class="site-header wrap">
-    <a href="/" class="brand" aria-label="QuotaPeek 首页"><img src="/assets/app-icon.png" alt="" width="36" height="36">QuotaPeek</a>
-    <nav aria-label="主导航"><a href="#features">功能</a><a href="#setup">开始使用</a>{{SOURCE_NAV}}<a class="nav-download" href="#download">获取 QuotaPeek <span aria-hidden="true">↗</span></a></nav>
+    <a href="/" class="brand" aria-label="QuotaPeek · 量见 首页"><img src="/assets/app-icon.png" alt="" width="36" height="36"><span>QuotaPeek · 量见</span></a>
+    <nav aria-label="主导航"><a href="#features">功能</a><a href="#setup">开始使用</a>{{SOURCE_NAV}}<a class="nav-download" href="#download">下载 QuotaPeek <span aria-hidden="true">↗</span></a></nav>
   </header>
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow"><span class="status-dot"></span> 为 Mac 菜单栏而生</p>
-        <h1 id="hero-title">额度余量，<br>抬眼就<span class="accent">看见。</span></h1>
-        <p class="hero-description">专心写代码，把额度交给 QuotaPeek。<br class="desktop-break">Codex、MiniMax、DeepSeek，<br class="desktop-break">你关心的剩余量，就在屏幕上方。</p>
-        <div class="hero-actions"><a class="button primary" href="#download">获取 QuotaPeek <span aria-hidden="true">↓</span></a><a class="text-link" href="#features">看看它能做什么 <span aria-hidden="true">↗</span></a></div>
+        <h1 id="hero-title">额度余<span class="accent">量</span>，<br>抬眼就看<span class="accent">见</span>。</h1>
+        <p class="hero-description">量见，把你关心的 AI 额度放进 Mac 菜单栏。<br class="desktop-break">Codex、MiniMax、DeepSeek，<br class="desktop-break">你关心的剩余量，就在屏幕上方。</p>
+        <div class="hero-actions"><a class="button primary" href="#download">下载 QuotaPeek <span aria-hidden="true">↓</span></a><a class="text-link" href="#features">看看它能做什么 <span aria-hidden="true">↗</span></a></div>
         <p class="compatibility">macOS 14+ <span>·</span> Apple Silicon <span>·</span> v{{VERSION}}</p>
         <div class="provider-strip" aria-label="支持的服务商">
           <span><img class="codex-mark" src="/assets/codex.svg" alt="" width="19" height="19">Codex</span>
@@ -37,7 +37,7 @@
         <div class="stage-toolbar"><span class="stage-caption">你的菜单栏，多一点从容。</span><span class="menu-pill"><img class="codex-mark" src="/assets/codex.svg" width="15" height="15" alt="Codex"><b>42%</b><span class="menu-divider"></span><span aria-hidden="true">◷</span></span></div>
         <div class="preview-area">
           <figure class="app-preview">
-            <picture id="preview-picture"><source media="(prefers-color-scheme: dark)" srcset="/assets/menu-dark.png"><img id="app-screenshot" src="/assets/menu-light.png" alt="QuotaPeek 面板演示：Codex 和 MiniMax 剩余额度，以及 DeepSeek 人民币余额" width="760" height="1194" fetchpriority="high"></picture>
+            <picture id="preview-picture"><source media="(prefers-color-scheme: dark)" srcset="/assets/menu-dark.png"><img id="app-screenshot" src="/assets/menu-light.png" alt="QuotaPeek · 量见 面板演示：Codex 和 MiniMax 剩余额度，以及 DeepSeek 人民币余额" width="760" height="1194" fetchpriority="high"></picture>
           </figure>
         </div>
         <div class="preview-controls"><span>真实界面 · 演示数据</span><div class="theme-switch" role="group" aria-label="预览外观"><button type="button" data-theme="light" aria-pressed="true">浅色</button><button type="button" data-theme="dark" aria-pressed="false">深色</button></div></div>
@@ -49,33 +49,33 @@
       <div class="feature-grid">
         <article><span class="feature-number">01 / 一眼可见</span><h3>把关心的额度，钉在上面。</h3><p>选择一个指标，状态栏直接显示服务商图标与剩余百分比或余额。再点一次图钉，即可取消固定。</p><div class="inline-example"><img class="codex-mark" src="/assets/codex.svg" width="20" height="20" alt="Codex"><strong>42%</strong><span>屏幕顶部，始终可见</span></div></article>
         <article><span class="feature-number">02 / 按需更新</span><h3>该更新的时候，自然更新。</h3><p>每 5 分钟自动刷新。打开面板或唤醒 Mac 后按需更新，也可以手动刷新。旧数据会明确标注。</p><div class="feature-detail"><span class="status-dot"></span> 低额度提醒，可在设置中开启</div></article>
-        <article><span class="feature-number">03 / 保持简单</span><h3>留在本机，不多一层中转。</h3><p>Codex 复用本机登录，MiniMax 与 DeepSeek 的 Key 存在 macOS 钥匙串。直接向服务商读取额度。</p><div class="feature-detail">原生 SwiftUI <span class="detail-dot">·</span> 无 QuotaPeek 账号</div></article>
+        <article><span class="feature-number">03 / 保持简单</span><h3>留在本机，不多一层中转。</h3><p>Codex 复用本机登录，MiniMax 与 DeepSeek 的 Key 存在 macOS 钥匙串。直接向服务商读取额度。</p><div class="feature-detail">原生 SwiftUI <span class="detail-dot">·</span> 无需额外注册账号</div></article>
       </div>
     </section>
 
     <section class="setup-section" id="setup" aria-labelledby="setup-title"><div class="wrap setup-layout">
       <div class="setup-intro"><p class="eyebrow">接上你正在用的服务</p><h2 id="setup-title">配置一次，<br>之后偶尔看一眼。</h2><p>所有连接都在「设置」中管理。界面默认跟随系统语言，也可切换简体中文、繁体中文或 English。</p></div>
       <div class="setup-list">
-        <article><div class="provider-icon"><img class="codex-mark" src="/assets/codex.svg" width="27" height="27" alt=""></div><div><h3>Codex <span>订阅额度</span></h3><p>先在本机 Codex CLI 登录 ChatGPT 订阅账号。QuotaPeek 会自动查找 CLI，也可手动指定路径。</p></div></article>
+        <article><div class="provider-icon"><img class="codex-mark" src="/assets/codex.svg" width="27" height="27" alt=""></div><div><h3>Codex <span>订阅额度</span></h3><p>先在本机 Codex CLI 登录 ChatGPT 订阅账号。量见会自动查找 CLI，也可手动指定路径。</p></div></article>
         <article><div class="provider-icon"><img src="/assets/minimax.svg" width="29" height="27" alt=""></div><div><h3>MiniMax <span>Token Plan</span></h3><p>选择国内站或国际站，填入 Token Plan 订阅 Key。套餐额度与普通 API 按量余额分开处理。</p></div></article>
         <article><div class="provider-icon"><img src="/assets/deepseek.svg" width="29" height="27" alt=""></div><div><h3>DeepSeek <span>API 余额</span></h3><p>填入官方 API Key，查看账户总余额。有部分赠金时单独标注，多币种分别展示。</p></div></article>
       </div>
     </div></section>
 
     <section class="questions wrap section" id="questions" aria-labelledby="questions-title"><div><p class="eyebrow">你可能还想知道</p><h2 id="questions-title">几个小问题。</h2></div><div class="question-list">
-      <details><summary>支持哪些 Mac？</summary><p>当前安装包面向 Apple Silicon，最低系统目标为 macOS 14。已在 macOS 15.7.9 验证；macOS 14 与 Intel Mac 尚未实机验证。</p></details>
-      <details><summary>会读取对话或消耗模型 Token 吗？</summary><p>应用只请求账号额度或余额，不读取对话内容，也不启动模型生成任务。Codex 通过本机 App Server 读取，其他两个服务商使用各自的额度接口。</p></details>
-      <details><summary>后台常驻，内存占用怎么样？</summary><p>QuotaPeek 使用原生界面，关闭设置窗口后会释放界面与未保存的输入。仓库提供独立的内存检查脚本，可复测窗口释放和内存变化；实际占用随环境与操作变化。</p></details>
-      <details><summary>安装时 macOS 提示无法验证开发者？</summary><p>当前版本采用本机 ad-hoc 签名，尚未完成 Developer ID 签名与公证。安装前请核对下载来源；也可以在自己的 Mac 上从源码构建。</p></details>
+      <details><summary>支持哪些 Mac？</summary><div class="question-answer"><p>当前安装包面向 Apple Silicon，最低系统目标为 macOS 14。已在 macOS 15.7.9 验证；macOS 14 与 Intel Mac 尚未实机验证。</p></div></details>
+      <details><summary>会读取对话或消耗模型 Token 吗？</summary><div class="question-answer"><p>应用只请求账号额度或余额，不读取对话内容，也不启动模型生成任务。Codex 通过本机 App Server 读取，其他两个服务商使用各自的额度接口。</p></div></details>
+      <details><summary>后台常驻，内存占用怎么样？</summary><div class="question-answer"><p>量见使用原生界面，关闭设置窗口后会释放界面与未保存的输入。仓库提供独立的内存检查脚本，可复测窗口释放和内存变化；实际占用随环境与操作变化。</p></div></details>
+      <details><summary>安装时 macOS 提示无法验证开发者？</summary><div class="question-answer"><p>当前版本采用本机 ad-hoc 签名，尚未完成 Developer ID 签名与公证。安装前请核对下载来源；也可以在自己的 Mac 上从源码构建。</p></div></details>
     </div></section>
 
     <section class="download-section wrap" id="download" aria-labelledby="download-title"><div class="download-panel">
       <img class="download-icon" src="/assets/app-icon.png" alt="" width="76" height="76" loading="lazy">
-      <p class="eyebrow">QuotaPeek · v{{VERSION}}</p><h2 id="download-title">留一点注意力，<br>给真正想做的事。</h2>
-      <p>把额度放进菜单栏，让工作继续。</p><div class="download-action">{{DOWNLOAD_BUTTON}}</div><p class="download-note">{{DOWNLOAD_NOTE}}</p>
+      <p class="eyebrow">QuotaPeek · v{{VERSION}}</p><h2 id="download-title"><span class="download-heading-line">留一点注意力<span class="hanging-punctuation">，</span></span><br><span class="download-heading-line">给真正想做的事<span class="hanging-punctuation">。</span></span></h2>
+      <p>把额度放进菜单栏，让工作继续。</p><p class="app-name-note">量见是 QuotaPeek 的中文名。</p><div class="download-action">{{DOWNLOAD_BUTTON}}</div><p class="download-note">{{DOWNLOAD_NOTE}}</p>
       <p class="build-hint">从源码构建：<code>./scripts/build-dmg.sh</code></p>
     </div></section>
   </main>
-  <footer class="site-footer wrap"><a class="brand" href="/"><img src="/assets/app-icon.png" width="25" height="25" alt="">QuotaPeek</a><p>一个简单的 Mac 额度工具。</p><div>{{SOURCE_FOOTER}}<a href="/credits.html">资源与致谢</a></div></footer>
+  <footer class="site-footer wrap"><a class="brand" href="/"><img src="/assets/app-icon.png" width="25" height="25" alt=""><span>QuotaPeek · 量见</span></a><p>一个简单的 Mac 额度工具。</p><div>{{SOURCE_FOOTER}}<a href="/credits.html">资源与致谢</a></div></footer>
 </body>
 </html>

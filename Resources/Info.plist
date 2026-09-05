@@ -6,7 +6,7 @@
     <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
     <key>CFBundleName</key><string>QuotaPeek</string>
     <key>CFBundleDisplayName</key><string>QuotaPeek</string>
-    <key>CFBundleIdentifier</key><string>com.jamie.tokenplanbar</string>
+    <key>CFBundleIdentifier</key><string>com.jamie.quotapeek</string>
     <key>CFBundleExecutable</key><string>QuotaPeek</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>

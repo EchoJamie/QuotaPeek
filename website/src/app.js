@@ -8,7 +8,7 @@ function showTheme(theme) {
   if (!screenshot || !picture) return;
   picture.querySelector('source')?.remove();
   screenshot.src = `/assets/menu-${theme}.png`;
-  screenshot.alt = `QuotaPeek ${theme === 'dark' ? '深' : '浅'}色面板演示：Codex 和 MiniMax 剩余额度，以及 DeepSeek 人民币余额`;
+  screenshot.alt = `QuotaPeek · 量见 ${theme === 'dark' ? '深' : '浅'}色面板演示：Codex 和 MiniMax 剩余额度，以及 DeepSeek 人民币余额`;
   for (const button of themeButtons) button.setAttribute('aria-pressed', String(button.dataset.theme === theme));
 }
 
@@ -22,3 +22,46 @@ for (const button of themeButtons) {
 systemTheme.addEventListener('change', event => {
   if (!userSelected) showTheme(event.matches ? 'dark' : 'light');
 });
+
+const questions = [...document.querySelectorAll('.question-list details')];
+const questionAnimations = new WeakMap();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function setQuestionExpanded(details, expanded) {
+  const answer = details.querySelector('.question-answer');
+  const previous = questionAnimations.get(details);
+  const startHeight = answer.getBoundingClientRect().height;
+  previous?.cancel();
+  questionAnimations.delete(details);
+  details.dataset.expanded = String(expanded);
+  if (reducedMotion.matches) {
+    details.open = expanded;
+    return;
+  }
+  details.open = true;
+  const animation = answer.animate(
+    [{ height: `${startHeight}px` }, { height: `${expanded ? answer.scrollHeight : 0}px` }],
+    { duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)' },
+  );
+  questionAnimations.set(details, animation);
+  animation.onfinish = () => {
+    if (questionAnimations.get(details) !== animation) return;
+    details.open = expanded;
+    questionAnimations.delete(details);
+  };
+}
+
+for (const details of questions) {
+  details.querySelector('summary').addEventListener('click', event => {
+    event.preventDefault();
+    const expanded = details.dataset.expanded === undefined ? details.open : details.dataset.expanded === 'true';
+    if (!expanded) {
+      for (const other of questions) {
+        if (other !== details && (other.dataset.expanded === 'true' || (other.open && other.dataset.expanded === undefined))) {
+          setQuestionExpanded(other, false);
+        }
+      }
+    }
+    setQuestionExpanded(details, !expanded);
+  });
+}
