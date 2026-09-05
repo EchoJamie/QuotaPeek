@@ -1,0 +1,72 @@
+name: 发布 QuotaPeek
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: 核对发布版本
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/release-notes.py --tag "$RELEASE_TAG" --check
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: 打包与发布
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对版本并生成发布说明
+        run: python3 scripts/release-notes.py --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/release-notes.md"
+      - name: 构建 Apple Silicon DMG
+        run: |
+          test "$(uname -m)" = arm64
+          ./scripts/build-dmg.sh
+          test "$(lipo -archs dist/QuotaPeek.app/Contents/MacOS/QuotaPeek)" = arm64
+          cd dist
+          shasum -a 256 "QuotaPeek-${RELEASE_TAG#v}.dmg" > SHA256SUMS.txt
+      - name: 上传完整产物后公开 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 列表查询失败时直接失败，不把权限或网络错误当成尚未发布。
+          existing=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .draft")
+          if [ "$existing" = false ]; then
+            printf '该版本已经公开发布，拒绝覆盖：%s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+          if [ -z "$existing" ]; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "QuotaPeek $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          gh release upload "$RELEASE_TAG" "dist/QuotaPeek-${RELEASE_TAG#v}.dmg" dist/SHA256SUMS.txt --clobber
+          gh release edit "$RELEASE_TAG" --draft=false

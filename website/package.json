@@ -1,0 +1,12 @@
+{
+  "name": "quotapeek-website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

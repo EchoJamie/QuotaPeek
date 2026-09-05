@@ -1,0 +1,41 @@
+name: 自动检查
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    name: 站点与发布工具
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm --prefix website ci --ignore-scripts
+      - run: npm --prefix website test
+      - run: npm --prefix website run build
+      - run: python3 -m unittest discover -s scripts/tests -v
+
+  app:
+    name: macOS 应用
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 确认 Apple Silicon 环境
+        run: test "$(uname -m)" = arm64
+      - run: ./scripts/test.sh
+      - run: ./scripts/build-app.sh

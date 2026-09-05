@@ -1,0 +1,19 @@
+{
+  "name": "QuotaPeek",
+  "source": "AppIcon.png",
+  "sourceSHA256": "9ad402372be3c5d8c8bc746bbf97d17cb1396996d8d2160134c52d041b808343",
+  "generatedBy": "OpenAI ImageGen",
+  "concept": "深海蓝底板、象牙白饼图主体、青绿剩余额度扇区与浅蓝辅助扇区；右下短尾将饼图与 QuotaPeek 的 Q 合为一体",
+  "output": "AppIcon.icns",
+  "pixelSizes": [
+    16,
+    32,
+    64,
+    128,
+    256,
+    512,
+    1024
+  ],
+  "buildScript": "../scripts/build-icon.sh",
+  "generationSource": "exec-cdd3efd0-9a18-41cf-95bb-9a302ce85bf4.png"
+}
