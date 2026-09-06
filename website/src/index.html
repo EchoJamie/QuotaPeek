@@ -66,13 +66,14 @@
       <details><summary>支持哪些 Mac？</summary><div class="question-answer"><p>当前安装包面向 Apple Silicon，最低系统目标为 macOS 14。已在 macOS 15.7.9 验证；macOS 14 与 Intel Mac 尚未实机验证。</p></div></details>
       <details><summary>会读取对话或消耗模型 Token 吗？</summary><div class="question-answer"><p>应用只请求账号额度或余额，不读取对话内容，也不启动模型生成任务。Codex 通过本机 App Server 读取，其他两个服务商使用各自的额度接口。</p></div></details>
       <details><summary>后台常驻，内存占用怎么样？</summary><div class="question-answer"><p>量见使用原生界面，关闭设置窗口后会释放界面与未保存的输入。仓库提供独立的内存检查脚本，可复测窗口释放和内存变化；实际占用随环境与操作变化。</p></div></details>
-      <details><summary>安装时 macOS 提示无法验证开发者？</summary><div class="question-answer"><p>当前版本采用本机 ad-hoc 签名，尚未完成 Developer ID 签名与公证。安装前请核对下载来源；也可以在自己的 Mac 上从源码构建。</p></div></details>
+      <details id="install-help"><summary>首次打开遇到 macOS 提示怎么办？</summary><div class="question-answer"><p>首次打开遇到 macOS 提示时，关闭提示框，进入“系统设置 → 隐私与安全性”，找到 QuotaPeek 并点击“仍要打开”，按系统提示完成验证，再点击“打开”。</p></div></details>
     </div></section>
 
     <section class="download-section wrap" id="download" aria-labelledby="download-title"><div class="download-panel">
       <img class="download-icon" src="/assets/app-icon.png" alt="" width="76" height="76" loading="lazy">
       <p class="eyebrow">QuotaPeek · v{{VERSION}}</p><h2 id="download-title"><span class="download-heading-line">留一点注意力<span class="hanging-punctuation">，</span></span><br><span class="download-heading-line">给真正想做的事<span class="hanging-punctuation">。</span></span></h2>
       <p>把额度放进菜单栏，让工作继续。</p><p class="app-name-note">量见是 QuotaPeek 的中文名。</p><div class="download-action">{{DOWNLOAD_BUTTON}}</div><p class="download-note">{{DOWNLOAD_NOTE}}</p>
+      <p class="download-note"><a href="#install-help">首次打开遇到 macOS 提示？查看安装帮助</a></p>
       <p class="build-hint">从源码构建：<code>./scripts/build-dmg.sh</code></p>
     </div></section>
   </main>

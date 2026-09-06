@@ -22,7 +22,9 @@
 
 从 [GitHub Releases](https://github.com/EchoJamie/QuotaPeek/releases) 获取 DMG，将 `QuotaPeek.app` 拖入“应用程序”后打开。应用常驻菜单栏，不显示 Dock 图标。
 
-当前安装包面向 Apple Silicon，最低系统要求为 macOS 14；已在 macOS 15.7.9 验证。当前采用 ad-hoc 签名，尚未完成 Developer ID 签名与公证。
+当前安装包面向 Apple Silicon，最低系统要求为 macOS 14；已在 macOS 15.7.9 验证。
+
+首次打开遇到 macOS 提示时，关闭提示框，进入“系统设置 → 隐私与安全性”，找到 QuotaPeek 并点击“仍要打开”，按系统提示完成验证，再点击“打开”。
 
 在设置中连接服务商：
 

@@ -46,6 +46,27 @@ jobs:
           persist-credentials: false
       - name: 核对版本并生成发布说明
         run: python3 scripts/release-notes.py --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/release-notes.md"
+      - name: 准备构建环境
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${CERTIFICATE_BASE64:?缺少 MACOS_CERTIFICATE_P12_BASE64}"
+          : "${CERTIFICATE_PASSWORD:?缺少 MACOS_CERTIFICATE_PASSWORD}"
+          umask 077
+          certificate_path="$RUNNER_TEMP/quotapeek-signing.p12"
+          keychain_path="$RUNNER_TEMP/quotapeek-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$CERTIFICATE_BASE64" | base64 --decode > "$certificate_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$certificate_path" -P "$CERTIFICATE_PASSWORD" -k "$keychain_path" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path" >/dev/null
+          security list-keychains -d user -s "$keychain_path"
+          rm -f "$certificate_path"
       - name: 构建 Apple Silicon DMG
         run: |
           test "$(uname -m)" = arm64
@@ -70,3 +91,10 @@ jobs:
           fi
           gh release upload "$RELEASE_TAG" "dist/QuotaPeek-${RELEASE_TAG#v}.dmg" dist/SHA256SUMS.txt --clobber
           gh release edit "$RELEASE_TAG" --draft=false
+      - name: 清理临时环境
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/quotapeek-signing.p12"
+          if [ -f "$RUNNER_TEMP/quotapeek-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/quotapeek-signing.keychain-db"
+          fi

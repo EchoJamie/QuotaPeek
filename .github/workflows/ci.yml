@@ -39,3 +39,5 @@ jobs:
         run: test "$(uname -m)" = arm64
       - run: ./scripts/test.sh
       - run: ./scripts/build-app.sh
+        env:
+          QUOTAPEEK_SIGNING_IDENTITY: "-"

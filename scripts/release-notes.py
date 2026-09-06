@@ -49,8 +49,9 @@ def generate_notes(root, tag):
 
 - 下载 `QuotaPeek-{version}.dmg`，打开后将 QuotaPeek 拖入“应用程序”。
 - 安装包面向 Apple Silicon，最低部署目标为 macOS 14；不包含 Intel 版本。
-- 当前为 ad-hoc 签名，尚未完成 Developer ID 签名与公证。更新后可能需要重新授予钥匙串访问权限。
+- 安装包采用开发者签名，尚未经 Apple 公证。
 - `SHA256SUMS.txt` 提供安装包 SHA-256 校验值。
+- 首次打开遇到 macOS 提示时，关闭提示框，进入“系统设置 → 隐私与安全性”，找到 QuotaPeek 并点击“仍要打开”，按系统提示完成验证，再点击“打开”。
 
 ## 更新记录
 
