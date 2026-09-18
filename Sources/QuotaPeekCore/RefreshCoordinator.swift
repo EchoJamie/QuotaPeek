@@ -45,7 +45,7 @@ public struct ProviderState {
     }
     public func refresh(_ provider: Provider, force: Bool = false, olderThan: TimeInterval = 300) {
         guard let connection = connections[provider], tasks[provider] == nil else { return }
-        let state = states[provider] ?? ProviderState()
+        var state = states[provider] ?? ProviderState()
         let current = now()
         if let retryAt = state.retryAt, retryAt > current { return }
         if !force {
@@ -55,27 +55,28 @@ public struct ProviderState {
                !snapshot.metrics.contains(where: { $0.hasExpired(at: current) }) { return }
         }
         let generation = generations[provider]
-        states[provider]?.isRefreshing = true
-        states[provider]?.lastAttempt = current
+        state.isRefreshing = true
+        state.lastAttempt = current
+        states[provider] = state
         let fetch = self.fetch
         tasks[provider] = Task { [weak self] in
+            var completed = state
             do {
-                let snapshot = try await fetch(provider, connection)
-                guard let self, self.generations[provider] == generation, !Task.isCancelled else { return }
-                self.states[provider]?.snapshot = snapshot
-                self.states[provider]?.issue = nil
-                self.states[provider]?.retryAt = nil
-                self.onSnapshot?(snapshot)
+                completed.snapshot = try await fetch(provider, connection)
+                completed.issue = nil
+                completed.retryAt = nil
             } catch {
-                guard let self, self.generations[provider] == generation, !Task.isCancelled else { return }
                 let issue = error as? UsageError ?? .network
-                if issue == .accountChanged { self.states[provider]?.snapshot = nil }
-                self.states[provider]?.issue = issue
-                if case .rateLimited(let date) = issue { self.states[provider]?.retryAt = date }
+                if issue == .accountChanged { completed.snapshot = nil }
+                completed.issue = issue
+                if case .rateLimited(let date) = issue { completed.retryAt = date }
             }
-            guard let self, self.generations[provider] == generation else { return }
-            self.states[provider]?.isRefreshing = false
+            guard let self, self.generations[provider] == generation, !Task.isCancelled else { return }
+            completed.isRefreshing = false
             self.tasks[provider] = nil
+            // 一次发布查询结果，避免新额度与旧错误、刷新状态同时出现在界面。
+            self.states[provider] = completed
+            if completed.issue == nil, let snapshot = completed.snapshot { self.onSnapshot?(snapshot) }
         }
     }
     public func cancelAll() {

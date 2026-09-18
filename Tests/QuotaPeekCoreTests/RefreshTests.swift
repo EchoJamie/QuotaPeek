@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import QuotaPeekCore
 
 @MainActor private final class PendingFetch {
@@ -85,6 +86,59 @@ import XCTest
         try await waitFor { coordinator.states[.minimax]?.isRefreshing == false }
         XCTAssertEqual(coordinator.states[.minimax]?.snapshot?.accountID, "a")
         XCTAssertTrue(coordinator.states[.minimax]?.isStale(at: Date()) == true)
+    }
+    func testSuccessfulRetryPublishesRecoveredStateTogether() async throws {
+        let fake = PendingFetch()
+        var now = Date()
+        let coordinator = RefreshCoordinator(now: { now }, fetch: fake.fetch)
+        coordinator.configure(.minimax, connection: Connection(key: "a"))
+        coordinator.refresh(.minimax, force: true)
+        try await waitFor { fake.requests.count == 1 }
+        let original = snapshot("a", now: now)
+        fake.finish(0, result: .success(original))
+        try await waitFor { coordinator.states[.minimax]?.isRefreshing == false }
+
+        for (index, issue) in [UsageError.network, .timedOut,
+                               .unavailable(LocalizedText("Codex 无法读取额度，请确认已登录订阅账号")),
+                               .rateLimited(now.addingTimeInterval(120))].enumerated() {
+            let request = 1 + index * 2
+            coordinator.refresh(.minimax, force: true)
+            try await waitFor { fake.requests.count == request + 1 }
+            fake.finish(request, result: .failure(issue))
+            try await waitFor { coordinator.states[.minimax]?.isRefreshing == false }
+            XCTAssertEqual(coordinator.states[.minimax]?.issue, issue)
+            XCTAssertTrue(coordinator.states[.minimax]?.isStale(at: now) == true)
+
+            now = now.addingTimeInterval(180)
+            let recovered = snapshot("a", now: now)
+            coordinator.refresh(.minimax)
+            try await waitFor { fake.requests.count == request + 2 }
+            var published: [ProviderState] = []
+            let observation = coordinator.$states.sink { states in
+                if let state = states[.minimax], state.snapshot == recovered { published.append(state) }
+            }
+            var callbackCompleted = false
+            coordinator.onSnapshot = { value in
+                XCTAssertEqual(value, recovered)
+                XCTAssertFalse(coordinator.states[.minimax]?.isRefreshing == true)
+                XCTAssertNil(coordinator.states[.minimax]?.issue)
+                XCTAssertNil(coordinator.states[.minimax]?.retryAt)
+                callbackCompleted = true
+            }
+            fake.finish(request + 1, result: .success(recovered))
+            try await waitFor { coordinator.states[.minimax]?.isRefreshing == false }
+            XCTAssertTrue(callbackCompleted)
+            XCTAssertFalse(published.isEmpty)
+            for state in published {
+                XCTAssertNil(state.issue, "新数据不能携带上次查询的错误")
+                XCTAssertNil(state.retryAt)
+                XCTAssertFalse(state.isRefreshing)
+                XCTAssertFalse(state.isStale(at: now))
+            }
+            XCTAssertEqual(coordinator.states[.minimax]?.snapshot?.fetchedAt, now)
+            observation.cancel()
+            coordinator.onSnapshot = nil
+        }
     }
     func testRateLimitBlocksEvenManualRetryUntilDeadline() async throws {
         let fake = PendingFetch()

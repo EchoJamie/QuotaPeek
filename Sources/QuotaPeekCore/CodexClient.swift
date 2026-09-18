@@ -20,7 +20,7 @@ public enum CodexClient {
         let task = Task.detached(priority: .utility) { () throws -> Snapshot in
             let rpc = try RPCProcess(executable: path)
             defer { rpc.close() }
-            _ = try rpc.request("initialize", params: ["clientInfo": ["name": "quotapeek", "version": "0.1.0"]], timeout: 20)
+            _ = try rpc.request("initialize", params: ["clientInfo": ["name": "quotapeek", "version": "0.1.1"]], timeout: 20)
             try rpc.notify("initialized")
             let before = try rpc.account()
             let limits = try rpc.request("account/rateLimits/read", timeout: 15)
