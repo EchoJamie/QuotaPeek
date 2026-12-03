@@ -133,4 +133,45 @@ public enum UsageParser {
             accountLabel: connection.note, localizedAccountLabel: connection.note.isEmpty ? LocalizedText("API 账户余额") : nil,
             metrics: metrics, fetchedAt: now)
     }
+
+    /// 解析官方 agy CLI `agy -p /usage --output-format json` 的输出。
+    /// 未使用的配额桶可能携带 epoch-0 滚动占位重置时间，按"无重置"处理；
+    /// Claude/GPT 分组只在有过用量记录（非占位）时展示。
+    public static func antigravity(_ data: Data, now: Date = Date()) throws -> Snapshot {
+        let root = try object(data)
+        let command = root["command"] as? [String: Any]
+        let payload = (command?["data"] as? [String: Any]) ?? (root["data"] as? [String: Any]) ?? root
+        guard command?["name"] as? String == "usage",
+              let groups = (payload["groups"] ?? root["groups"]) as? [[String: Any]] else { throw UsageError.invalidData }
+        var metrics: [Metric] = []
+        var seen = Set<String>()
+        for group in groups {
+            let name = group["name"] as? String ?? ""
+            guard let buckets = group["buckets"] as? [[String: Any]] else { continue }
+            let isGemini = name.localizedCaseInsensitiveContains("Gemini")
+                || buckets.contains { ($0["id"] as? String)?.hasPrefix("gemini") == true }
+            for bucket in buckets {
+                guard let window = bucket["window"] as? String, window == "5h" || window == "weekly",
+                      let fraction = number(bucket["remaining_fraction"]) else { continue }
+                let slot = window == "5h" ? "5h" : "weekly"
+                let metricID = "antigravity/" + (isGemini ? "gemini" : "3p") + "-\(slot)"
+                guard seen.insert(metricID).inserted else { continue }
+                let reset = antigravityReset(bucket["reset_time"])
+                // 第三方模型没有用量记录时不显示空额度
+                if !isGemini, fraction >= 0.999, reset == nil { continue }
+                let remaining = max(0, min(1, fraction)) * 100
+                metrics.append(Metric(id: metricID,
+                    localizedTitle: LocalizedText(window == "5h" ? "5小时额度" : "本周额度").decorated(prefix: isGemini ? "" : "Claude / GPT · "),
+                    remainingPercent: remaining, resetsAt: reset))
+            }
+        }
+        guard !metrics.isEmpty else { throw UsageError.unavailable(LocalizedText("Antigravity 未提供可用额度窗口")) }
+        return Snapshot(provider: .antigravity, accountID: "agy", metrics: metrics, fetchedAt: now)
+    }
+    private static func antigravityReset(_ value: Any?) -> Date? {
+        guard let text = value as? String, !text.isEmpty else { return nil }
+        let formatter = ISO8601DateFormatter()
+        guard let date = formatter.date(from: text), date.timeIntervalSince1970 >= 1_000_000_000 else { return nil }
+        return date
+    }
 }

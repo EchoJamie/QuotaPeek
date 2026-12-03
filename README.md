@@ -1,6 +1,6 @@
 # QuotaPeek · 量见
 
-轻量的 macOS 菜单栏额度工具，支持 Codex、MiniMax Token Plan 与 DeepSeek API 余额。
+轻量的 macOS 菜单栏额度工具，支持 Codex、MiniMax Token Plan、DeepSeek API 余额与 Antigravity 配额。
 
 把关心的服务商固定到菜单栏，直接查看剩余百分比或余额；点击即可查看各平台额度与重置时间。
 
@@ -34,6 +34,7 @@
 | Codex | 自动寻找本机 Codex 可执行文件并复用其 ChatGPT 订阅登录；未找到时可手动指定路径。 |
 | MiniMax | 选择订阅站点，填写 Token Plan 订阅 Key。 |
 | DeepSeek | 填写官方 API Key，查看账户余额。 |
+| Antigravity | 安装官方 Antigravity CLI（`agy`）并登录，读取 Google AI 套餐的 5 小时与每周配额。 |
 
 点击额度旁的图钉，即可在菜单栏显示该指标；再次点击可取消。语言和开机启动位于“设置 → 通用”，低额度通知位于“设置 → 提醒”。
 

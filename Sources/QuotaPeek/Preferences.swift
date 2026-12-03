@@ -14,16 +14,20 @@ struct Preferences: Codable {
     var cnyThreshold = 10.0
     var usdThreshold = 2.0
     var cardOrder: [Provider]? = nil
+    // 可选字段：旧版本配置没有这些键，解码缺省、编码跳过，保持 JSON 原样兼容。
+    var antigravityEnabled: Bool? = nil
+    var antigravityPath: String? = nil
     func connection(for provider: Provider, key: String = "") -> Connection? {
         switch provider {
         case .codex: return codexEnabled ? Connection(cliPath: codexPath) : nil
         case .minimax: return key.isEmpty ? nil : Connection(key: key, region: miniMaxRegion, note: miniMaxNote)
         case .deepseek: return key.isEmpty ? nil : Connection(key: key, note: deepSeekNote)
+        case .antigravity: return (antigravityEnabled ?? false) ? Connection(cliPath: antigravityPath ?? "") : nil
         }
     }
     mutating func updateAPIConnection(_ provider: Provider, region: MiniMaxRegion, note: String) throws {
         switch provider {
-        case .codex: throw UsageError.notConfigured
+        case .codex, .antigravity: throw UsageError.notConfigured
         case .minimax: miniMaxRegion = region; miniMaxNote = note
         case .deepseek: deepSeekNote = note
         }

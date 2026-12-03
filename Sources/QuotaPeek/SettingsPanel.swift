@@ -33,6 +33,8 @@ struct SettingsPanel: View {
     @State private var region = MiniMaxRegion.china
     @State private var miniMaxNote = ""
     @State private var deepSeekNote = ""
+    @State private var antigravityPath = ""
+    @State private var antigravityEnabled = false
     init(model: AppModel, initialPage: SettingsPage = .general) {
         self.model = model
         _selectedPage = State(initialValue: initialPage)
@@ -70,6 +72,7 @@ struct SettingsPanel: View {
                         case .codex: codexPage
                         case .minimax: miniMaxPage
                         case .deepseek: deepSeekPage
+                        case .antigravity: antigravityPage
                         }
                     case .alerts: alertsPage
                     }
@@ -103,6 +106,8 @@ struct SettingsPanel: View {
             codexPath = model.preferences.codexPath; codexEnabled = model.preferences.codexEnabled
             region = model.preferences.miniMaxRegion
             miniMaxNote = model.preferences.miniMaxNote; deepSeekNote = model.preferences.deepSeekNote
+            antigravityPath = model.preferences.antigravityPath ?? ""
+            antigravityEnabled = model.preferences.antigravityEnabled ?? false
         }
     }
 
@@ -142,7 +147,7 @@ struct SettingsPanel: View {
             Toggle(L10n.text("读取 Codex 订阅额度"), isOn: $codexEnabled)
             HStack {
                 TextField(L10n.text("CLI 路径（留空自动查找）"), text: $codexPath).textFieldStyle(.roundedBorder)
-                Button(L10n.text("选择…")) { chooseCLI() }
+                Button(L10n.text("选择…")) { chooseCLI($codexPath, message: L10n.text("选择 Codex 可执行文件")) }
             }
             Text(CodexClient.locate(customPath: codexPath).map { L10n.text("已找到：") + $0 } ?? L10n.text("未找到 Codex CLI"))
                 .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
@@ -206,6 +211,25 @@ struct SettingsPanel: View {
             }
         }
     }
+    private var antigravityPage: some View {
+        Section {
+            Toggle(L10n.text("读取 Antigravity 额度"), isOn: $antigravityEnabled)
+            HStack {
+                TextField(L10n.text("CLI 路径（留空自动查找）"), text: $antigravityPath).textFieldStyle(.roundedBorder)
+                Button(L10n.text("选择…")) { chooseCLI($antigravityPath, message: L10n.text("选择 Antigravity 可执行文件")) }
+            }
+            Text(AntigravityClient.locate(customPath: antigravityPath).map { L10n.text("已找到：") + $0 }
+                 ?? L10n.text("未找到 Antigravity CLI（agy），请先安装并登录"))
+                .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+            HStack {
+                Text(L10n.text("复用 Antigravity 当前登录，需安装官方 agy CLI。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(L10n.text("保存并刷新")) { model.saveAntigravity(path: antigravityPath, enabled: antigravityEnabled) }
+            }
+        }
+    }
+
     private func connectionActions(_ provider: Provider, key: Binding<String>, save: @escaping () -> Void) -> some View {
         HStack {
             Button(L10n.text("打开控制台")) {
@@ -221,10 +245,10 @@ struct SettingsPanel: View {
             Button(L10n.text("保存并刷新"), action: save)
         }
     }
-    private func chooseCLI() {
+    private func chooseCLI(_ target: Binding<String>, message: String) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.message = L10n.text("选择 Codex 可执行文件")
-        if panel.runModal() == .OK, let path = panel.url?.path { codexPath = path }
+        panel.message = message
+        if panel.runModal() == .OK, let path = panel.url?.path { target.wrappedValue = path }
     }
 }

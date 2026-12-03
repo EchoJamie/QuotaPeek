@@ -139,3 +139,14 @@
 "上移" = "Move Up";
 "下移" = "Move Down";
 
+"未找到 Antigravity CLI（agy），请先安装并登录" = "Antigravity CLI (agy) not found. Install it and sign in first.";
+"无法启动 Antigravity CLI，请检查 CLI 路径与运行权限" = "Could not launch the Antigravity CLI. Check the CLI path and permissions.";
+"Antigravity 配额仅支持 Google 账号登录" = "Antigravity quota requires signing in with a Google account.";
+"Antigravity 暂时无法读取额度，请稍后重试" = "Antigravity usage is temporarily unavailable. Try again later.";
+"Antigravity 未提供可用额度窗口" = "Antigravity reported no usable quota windows.";
+"读取 Antigravity 额度" = "Read Antigravity quota";
+"复用 Antigravity 当前登录，需安装官方 agy CLI。" = "Reuses your current Antigravity sign-in. The official agy CLI is required.";
+"该路径不是可执行的 Antigravity CLI" = "That path is not an executable Antigravity CLI";
+"Antigravity 配置已保存" = "Antigravity settings saved";
+"Google AI 订阅" = "Google AI subscription";
+"选择 Antigravity 可执行文件" = "Choose the Antigravity executable";

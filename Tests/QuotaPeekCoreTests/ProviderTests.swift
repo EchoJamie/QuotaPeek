@@ -29,10 +29,11 @@ private final class ProviderFixture: URLProtocol {
 
 final class ProviderTests: XCTestCase {
     func testProviderIdentitiesAndAuthenticationRemainCompatible() throws {
-        XCTAssertEqual(Provider.allCases.map(\.rawValue), ["codex", "minimax", "deepseek"])
-        XCTAssertEqual(Provider.allCases.map(\.title), ["Codex", "MiniMax", "DeepSeek"])
+        XCTAssertEqual(Provider.allCases.map(\.rawValue), ["codex", "minimax", "deepseek", "antigravity"])
+        XCTAssertEqual(Provider.allCases.map(\.title), ["Codex", "MiniMax", "DeepSeek", "Antigravity"])
         XCTAssertEqual(Provider.allCases.filter { $0.authentication == .apiKey }, [.minimax, .deepseek])
         guard case .localCLI = Provider.codex.definition.source else { return XCTFail("Codex 必须保留本机接入") }
+        guard case .localCLI = Provider.antigravity.definition.source else { return XCTFail("Antigravity 必须保留本机接入") }
         for provider in Provider.allCases {
             XCTAssertEqual(try JSONDecoder().decode(Provider.self, from: JSONEncoder().encode(provider)), provider)
         }

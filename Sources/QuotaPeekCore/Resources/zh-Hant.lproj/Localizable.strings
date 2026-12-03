@@ -139,3 +139,14 @@
 "上移" = "上移";
 "下移" = "下移";
 
+"未找到 Antigravity CLI（agy），请先安装并登录" = "未找到 Antigravity CLI（agy），請先安裝並登入";
+"无法启动 Antigravity CLI，请检查 CLI 路径与运行权限" = "無法啟動 Antigravity CLI，請檢查 CLI 路徑與執行權限";
+"Antigravity 配额仅支持 Google 账号登录" = "Antigravity 配額僅支援 Google 帳號登入";
+"Antigravity 暂时无法读取额度，请稍后重试" = "Antigravity 暫時無法讀取額度，請稍後重試";
+"Antigravity 未提供可用额度窗口" = "Antigravity 未提供可用額度視窗";
+"读取 Antigravity 额度" = "讀取 Antigravity 額度";
+"复用 Antigravity 当前登录，需安装官方 agy CLI。" = "復用 Antigravity 目前登入，需安裝官方 agy CLI。";
+"该路径不是可执行的 Antigravity CLI" = "該路徑不是可執行的 Antigravity CLI";
+"Antigravity 配置已保存" = "Antigravity 配置已保存";
+"Google AI 订阅" = "Google AI 訂閱";
+"选择 Antigravity 可执行文件" = "選擇 Antigravity 可執行檔";

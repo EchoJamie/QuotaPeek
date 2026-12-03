@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Provider: String, CaseIterable, Codable, Identifiable {
-    case codex, minimax, deepseek
+    case codex, minimax, deepseek, antigravity
     public var id: String { rawValue }
     public var title: String { definition.title }
     public var website: URL { website(connection: Connection()) }
@@ -27,6 +27,7 @@ public enum Provider: String, CaseIterable, Codable, Identifiable {
         case .codex: return .codex
         case .minimax: return .miniMax
         case .deepseek: return .deepSeek
+        case .antigravity: return .antigravity
         }
     }
 }
@@ -64,5 +65,10 @@ struct ProviderDefinition {
         website: { _ in URL(string: "https://platform.deepseek.com/usage")! },
         source: .http(endpoint: { _ in URL(string: "https://api.deepseek.com/user/balance")! },
                       parse: { try UsageParser.deepSeek($0, connection: $1) })
+    )
+    static let antigravity = ProviderDefinition(
+        title: "Antigravity",
+        website: { _ in URL(string: "https://antigravity.google/")! },
+        source: .localCLI(fetch: { try await AntigravityClient.fetch(connection: $0) })
     )
 }

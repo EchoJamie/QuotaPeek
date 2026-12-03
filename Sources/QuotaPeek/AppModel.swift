@@ -160,8 +160,19 @@ import QuotaPeekCore
         coordinator.refresh(.codex, force: true)
         notice = L10n.text("Codex 配置已保存")
     }
-    @discardableResult func saveKey(_ provider: Provider, entered: String, region: MiniMaxRegion = .china, note: String) -> Bool {
-        guard !isDemo else { notice = L10n.text("演示模式不会保存 Key"); return false }
+    func saveAntigravity(path: String, enabled: Bool) {
+        guard !isDemo else { notice = L10n.text("演示模式不会修改连接"); return }
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if enabled && AntigravityClient.locate(customPath: trimmed) == nil {
+            notice = L10n.text("未找到 Antigravity CLI（agy），请先安装并登录"); return
+        }
+        preferences.antigravityEnabled = enabled; preferences.antigravityPath = trimmed
+        persistPreferences(); ledger.clear(.antigravity); persistLedger()
+        coordinator.configure(.antigravity, connection: enabled ? Connection(cliPath: trimmed) : nil)
+        coordinator.refresh(.antigravity, force: true)
+        notice = L10n.text("Antigravity 配置已保存")
+    }
+    @discardableResult func saveKey(_ provider: Provider, entered: String, region: MiniMaxRegion = .china, note: String) -> Bool {        guard !isDemo else { notice = L10n.text("演示模式不会保存 Key"); return false }
         do {
             let value = entered.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = try value.isEmpty ? (Keychain.read(provider, interactive: true) ?? "") : value
@@ -382,7 +393,11 @@ import QuotaPeekCore
                 Metric(id: "general/weekly", localizedTitle: LocalizedText("本周额度"), remainingPercent: 83, resetsAt: now.addingTimeInterval(360000))]),
             Snapshot(provider: .deepseek, accountID: "demo", localizedAccountLabel: LocalizedText("API 账户余额"), metrics: [
                 Metric(id: "CNY", localizedTitle: LocalizedText("人民币余额"), balance: Balance(currency: "CNY", total: Decimal(string: "128.50")!,
-                    granted: Decimal(string: "8.50")!, toppedUp: 120, isAvailable: true))])
+                    granted: Decimal(string: "8.50")!, toppedUp: 120, isAvailable: true))]),
+            Snapshot(provider: .antigravity, accountID: "demo", localizedAccountLabel: LocalizedText("Google AI 订阅"), metrics: [
+                Metric(id: "antigravity/gemini-5h", localizedTitle: LocalizedText("5小时额度"), remainingPercent: 100, resetsAt: now.addingTimeInterval(7200)),
+                Metric(id: "antigravity/gemini-weekly", localizedTitle: LocalizedText("本周额度"), remainingPercent: 62, resetsAt: now.addingTimeInterval(345600)),
+                Metric(id: "antigravity/3p-weekly", localizedTitle: LocalizedText("本周额度").decorated(prefix: "Claude / GPT · "), remainingPercent: 88, resetsAt: now.addingTimeInterval(417600))])
         ]
     }
 }

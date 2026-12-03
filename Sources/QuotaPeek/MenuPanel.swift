@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import QuotaPeekCore
 
 extension Provider {
-    var tint: Color { switch self { case .codex: return .indigo; case .minimax: return .teal; case .deepseek: return .blue } }
+    var tint: Color { switch self { case .codex: return .indigo; case .minimax: return .teal; case .deepseek: return .blue; case .antigravity: return .purple } }
 }
 
 struct MenuPanel: View {
