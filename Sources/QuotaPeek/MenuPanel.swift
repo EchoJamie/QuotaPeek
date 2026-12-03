@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import UniformTypeIdentifiers
 import QuotaPeekCore
 
 extension Provider {
@@ -10,7 +9,8 @@ extension Provider {
 struct MenuPanel: View {
     @ObservedObject var model: AppModel
     @State private var contentHeight: CGFloat = 1
-    @State private var draggingProvider: Provider?
+    @State private var reorder: ReorderDrag?
+    @State private var cardFrames: [Provider: CGRect] = [:]
     private var maximumCardsHeight: CGFloat {
         max(120, (NSScreen.main?.visibleFrame.height ?? 800) - 150)
     }
@@ -34,14 +34,18 @@ struct MenuPanel: View {
                             EmptyGuideCard()
                         } else {
                             ForEach(cards) { provider in
+                                let isDragged = reorder?.provider == provider
                                 ProviderCard(model: model, provider: provider, now: context.date)
-                                    .onDrag {
-                                        draggingProvider = provider
-                                        return NSItemProvider(object: provider.rawValue as NSString)
-                                    }
-                                    .onDrop(of: [.text], delegate: CardDropDelegate(
-                                        target: provider, dragged: draggingProvider,
-                                        onMove: moveCard(_:over:), onFinish: { draggingProvider = nil }))
+                                    .offset(y: reorderOffset(for: provider))
+                                    .scaleEffect(isDragged ? 1.03 : 1)
+                                    .shadow(color: isDragged ? Color.black.opacity(0.28) : Color.clear, radius: 9, y: 3)
+                                    .zIndex(isDragged ? 1 : 0)
+                                    .background(GeometryReader { geometry in
+                                        Color.clear.preference(key: CardFrameKey.self, value: [provider: geometry.frame(in: .named("cardList"))])
+                                    })
+                                    .animation(.spring(response: 0.28, dampingFraction: 0.85), value: reorder?.targetIndex)
+                                    .animation(.spring(response: 0.28, dampingFraction: 0.85), value: model.visibleCards())
+                                    .gesture(reorderGesture(for: provider))
                             }
                             if cards.count > 1 {
                                 Text(L10n.text("拖动卡片可调整顺序"))
@@ -51,8 +55,10 @@ struct MenuPanel: View {
                             }
                         }
                     }
+                    .coordinateSpace(name: "cardList")
                     .padding(.horizontal, 14).padding(.bottom, 8)
                     .fixedSize(horizontal: false, vertical: true)
+                    .onPreferenceChange(CardFrameKey.self) { cardFrames = $0 }
                     .background(GeometryReader { geometry in
                         Color.clear.preference(key: CardsHeightKey.self, value: geometry.size.height)
                     })
@@ -89,13 +95,64 @@ struct MenuPanel: View {
             .background(MenuBackdrop())
         }
     }
-    private func moveCard(_ dragged: Provider, over target: Provider) {
-        var cards = model.visibleCards()
-        guard let from = cards.firstIndex(of: dragged), let to = cards.firstIndex(of: target), from != to else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-            cards.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-            model.setCardOrder(cards)
+    // MARK: - 拖拽排序（空槽补位活排序）
+
+    private func reorderGesture(for provider: Provider) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("cardList"))
+            .onChanged { value in
+                if var drag = reorder, drag.provider == provider {
+                    drag.translation = value.translation.height
+                    // 空槽跟随被拖卡片中心：落入哪个槽位范围，空槽就移到哪
+                    let center = drag.slotFrames[drag.fromIndex].midY + drag.translation
+                    if let hit = drag.slotFrames.firstIndex(where: { center >= $0.minY && center <= $0.maxY }) {
+                        drag.targetIndex = hit
+                    } else if center < drag.slotFrames[0].minY {
+                        drag.targetIndex = 0
+                    } else if center > drag.slotFrames[drag.slotFrames.count - 1].maxY {
+                        drag.targetIndex = drag.slotFrames.count - 1
+                    }
+                    reorder = drag
+                } else if reorder == nil {
+                    let cards = model.visibleCards()
+                    guard cards.count > 1, let from = cards.firstIndex(of: provider),
+                          cardFrames[provider] != nil, cards.allSatisfy({ cardFrames[$0] != nil }) else { return }
+                    reorder = ReorderDrag(provider: provider, originalOrder: cards, fromIndex: from,
+                        slotFrames: cards.compactMap { cardFrames[$0] }, targetIndex: from,
+                        translation: value.translation.height)
+                }
+            }
+            .onEnded { _ in
+                guard let drag = reorder else { return }
+                if drag.targetIndex == drag.fromIndex {
+                    // 未换出原槽位：剩余残距以弹簧回落
+                    reorder = nil
+                    return
+                }
+                var cards = drag.originalOrder
+                cards.insert(cards.remove(at: drag.fromIndex), at: drag.targetIndex)
+                // 落位与清偏移必须同一事务：否则让位偏移先弹回、顺序提交再瞬移，呈现为一次弹开回弹
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    reorder = nil
+                    model.setCardOrder(cards)
+                }
+            }
+    }
+
+    /// 被拖卡片跟手（纯手指位移）；其余卡片围绕空槽各让一位，动画由 .animation(value: targetIndex) 驱动。
+    private func reorderOffset(for provider: Provider) -> CGFloat {
+        guard let drag = reorder else { return 0 }
+        if drag.provider == provider { return drag.translation }
+        guard let index = drag.originalOrder.firstIndex(of: provider) else { return 0 }
+        let from = drag.fromIndex, gap = drag.targetIndex
+        if from < gap && index > from && index <= gap {
+            return drag.slotFrames[index - 1].minY - drag.slotFrames[index].minY
         }
+        if from > gap && index >= gap && index < from {
+            return drag.slotFrames[index + 1].minY - drag.slotFrames[index].minY
+        }
+        return 0
     }
 }
 
@@ -254,23 +311,6 @@ private struct EmptyGuideCard: View {
     }
 }
 
-private struct CardDropDelegate: DropDelegate {
-    let target: Provider
-    let dragged: Provider?
-    let onMove: (Provider, Provider) -> Void
-    let onFinish: () -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let dragged, dragged != target else { return }
-        onMove(dragged, target)
-    }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func performDrop(info: DropInfo) -> Bool {
-        onFinish()
-        return true
-    }
-}
-
 private struct MetricRow: View {
     @ObservedObject var model: AppModel
     let provider: Provider
@@ -354,6 +394,24 @@ private struct NonFocusableDisclosureStyle: DisclosureGroupStyle {
                     .transition(.identity)
             }
         }
+    }
+}
+
+/// 一次拖拽的空槽补位状态：数据顺序在拖动全程不变，松手才提交；
+/// 槽位范围按下时冻结，被拖卡片纯跟手，其余卡片按空槽位置各让一位。
+private struct ReorderDrag {
+    let provider: Provider
+    let originalOrder: [Provider]
+    let fromIndex: Int
+    let slotFrames: [CGRect]
+    var targetIndex: Int
+    var translation: CGFloat
+}
+
+private struct CardFrameKey: PreferenceKey {
+    static var defaultValue: [Provider: CGRect] = [:]
+    static func reduce(value: inout [Provider: CGRect], nextValue: () -> [Provider: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
