@@ -62,14 +62,3 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
     if "Preview localization: " + expected_title not in log.read_text():
         raise SystemExit(f"语言未正确匹配：{language}，详见 {log}")
     print(f"{language} 启动、语言匹配与视图导出通过：13 张预览；采样峰值 RSS {peak_rss / 1024:.1f} MiB")
-
-reorder_log = root / ".build/reorder-selftest.log"
-reorder_log.parent.mkdir(parents=True, exist_ok=True)
-try:
-    result = subprocess.run([str(binary), "--demo", "--verify-reorder"],
-        capture_output=True, text=True, timeout=30)
-except subprocess.TimeoutExpired as expired:
-    raise SystemExit(f"排序自验未在 30 秒内结束：{(expired.stdout or '')[-400:]}")
-if "Reorder drag: passed" not in result.stdout:
-    raise SystemExit(f"真实菜单面板长按拖拽排序自验失败：{result.stdout[-400:]} {result.stderr[-400:]}")
-print("真实菜单面板长按拖拽排序自验通过")

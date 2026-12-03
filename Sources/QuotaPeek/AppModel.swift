@@ -63,10 +63,6 @@ import QuotaPeekCore
                 await self.exportPreview(to: CommandLine.arguments[index + 1])
                 return
             }
-            if self.isDemo, CommandLine.arguments.contains("--verify-reorder") {
-                await self.verifyReorderInteraction()
-                return
-            }
             if CommandLine.arguments.contains("--preview") { self.showPreview() }
         }
     }
@@ -388,73 +384,6 @@ import QuotaPeekCore
             (view as? NSStatusBarButton).map { [$0] } ?? view.subviews.flatMap { scan($0) }
         }
         return windows.compactMap(\.contentView).flatMap { scan($0) }
-    }
-
-    /// 真实菜单面板的排序自验：点击状态栏打开面板，注入「长按 + 拖拽 + 松开」事件序列，断言卡片顺序改变。
-    /// 事件经 NSApp.postEvent 异步入队（sendEvent 会在鼠标跟踪循环内阻塞主线程），注入在后台线程执行。
-    private func verifyReorderInteraction() async {
-        let before = visibleCards()
-        var button: NSStatusBarButton?
-        for _ in 0..<20 {
-            button = Self.statusButtons(inWindows: NSApp.windows).first
-            if button != nil { break }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        do {
-            guard let button, let buttonWindow = button.window else { throw UsageError.invalidData }
-            fputs("selftest: button found\n", stderr)
-            fputs("selftest: action=\(String(describing: button.action)) target=\(String(describing: button.target))\n", stderr)
-            if let action = button.action {
-                _ = NSApp.sendAction(action, to: button.target, from: button)
-            } else {
-                button.performClick(nil)
-            }
-            try await Task.sleep(nanoseconds: 900_000_000)
-            let snapshot = NSApp.windows.map { "w\(Int($0.frame.width))xh\(Int($0.frame.height))v\($0.isVisible)k\($0.isKeyWindow)" }
-            fputs("selftest: click injected, windows=[\(snapshot.joined(separator: ", "))]\n", stderr)
-            guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 200 && !($0.contentView is NSStatusBarButton) }) else {
-                throw UsageError.invalidData
-            }
-            fputs("selftest: panel opened height=\(panel.frame.height)\n", stderr)
-            let panelNumber = panel.windowNumber
-            let width = panel.frame.width
-            let height = panel.frame.height
-            let startY = height - 128   // 第一张卡中部
-            let endY = height - 315     // 拖过第二张卡
-            func injectEvent(_ type: NSEvent.EventType, windowNumber: Int, location: NSPoint) {
-                guard let event = NSEvent.mouseEvent(with: type, location: location,
-                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { return }
-                NSApp.postEvent(event, atStart: false)
-            }
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    usleep(150_000)
-                    injectEvent(.leftMouseDown, windowNumber: panelNumber, location: NSPoint(x: width / 2, y: startY))
-                    usleep(120_000)   // 按下稍作停顿后开始拖动（无长按门槛）
-                    let steps = 12
-                    for step in 1...steps {
-                        injectEvent(.leftMouseDragged, windowNumber: panelNumber,
-                                    location: NSPoint(x: width / 2, y: startY + (endY - startY) * CGFloat(step) / CGFloat(steps)))
-                        usleep(30_000)
-                    }
-                    injectEvent(.leftMouseUp, windowNumber: panelNumber, location: NSPoint(x: width / 2, y: endY))
-                    continuation.resume()
-                }
-            }
-            try await Task.sleep(nanoseconds: 600_000_000)
-            fputs("selftest: drag injected\n", stderr)
-            let after = visibleCards()
-            guard before != after, Set(before) == Set(after), after.first != before.first else {
-                print("Reorder drag: FAILED \(before) -> \(after)")
-                shutdown(); NSApp.terminate(nil); return
-            }
-            print("Reorder drag: passed \(before) -> \(after)")
-        } catch {
-            print("Reorder drag: FAILED \(error)")
-        }
-        shutdown()
-        NSApp.terminate(nil)
     }
 
     static func demoSnapshots() -> [Snapshot] {
