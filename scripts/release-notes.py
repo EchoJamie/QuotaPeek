@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""核对发布标签，并从 Git 历史生成 Release 说明。"""
+"""核对发布标签，并从 CHANGELOG.md 生成 Release 说明。"""
 
 import argparse
-import html
 import pathlib
 import plistlib
 import re
@@ -28,22 +27,26 @@ def check_version(root, tag):
     return version
 
 
+def changelog_section(root, version):
+    """CHANGELOG.md 中与版本号一致的条目正文；缺失或为空时直接报错。"""
+    path = root / "CHANGELOG.md"
+    if not path.is_file():
+        raise ValueError(f"缺少 CHANGELOG.md，无法生成 {version} 的更新记录")
+    text = path.read_text(encoding="utf-8")
+    pattern = re.compile(rf"^## {re.escape(version)}(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", re.S | re.M)
+    match = pattern.search(text)
+    if not match:
+        raise ValueError(f"CHANGELOG.md 中没有 {version} 的条目，请先按发布批次整理更新记录")
+    section = match.group(1).strip()
+    if not section:
+        raise ValueError(f"CHANGELOG.md 中 {version} 的条目为空，请先补充用户可见变化")
+    return section
+
+
 def generate_notes(root, tag):
     version = check_version(root, tag)
-    current = tuple(map(int, TAG_PATTERN.fullmatch(tag).groups()))
-    tags = git(root, "tag", "--merged", "HEAD").splitlines()
-    candidates = [value for value in tags if TAG_PATTERN.fullmatch(value)
-                  and tuple(map(int, TAG_PATTERN.fullmatch(value).groups())) < current]
-    previous = max(candidates, key=lambda value: tuple(map(int, TAG_PATTERN.fullmatch(value).groups())), default=None)
-    revision = f"{previous}..{tag}" if previous else tag
-    commits = git(root, "log", "--no-merges", "--format=%h %s", revision).splitlines()
-    changes = []
-    for commit in commits:
-        sha, subject = commit.split(" ", 1)
-        subject = re.sub(r"([\\`*_\[\]])", r"\\\1", html.escape(subject))
-        changes.append(f"- {subject} (`{sha}`)")
-    comparison = f"相对 {previous} 的提交变更" if previous else "首个版本的提交记录"
-    return f"""QuotaPeek {version}，macOS 菜单栏额度工具，支持 Codex、MiniMax 与 DeepSeek。
+    record = changelog_section(root, version)
+    return f"""QuotaPeek {version}，macOS 菜单栏额度工具，支持 Codex、MiniMax、DeepSeek 与 Antigravity。
 
 ## 安装
 
@@ -55,9 +58,7 @@ def generate_notes(root, tag):
 
 ## 更新记录
 
-{comparison}，根据 Git 提交标题自动生成：
-
-{chr(10).join(changes) or '- 此版本没有独立的非合并提交。'}
+{record}
 
 构建提交：`{git(root, 'rev-parse', 'HEAD')}`
 """

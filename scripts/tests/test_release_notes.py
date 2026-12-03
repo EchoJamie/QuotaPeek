@@ -32,20 +32,28 @@ class ReleaseNotesTests(unittest.TestCase):
         self.git("commit", "-qm", message)
         self.git("tag", f"v{version}")
 
-    def test_first_release_includes_direct_commits(self):
-        self.commit("0.1.0", "初始功能")
-        notes = release.generate_notes(self.root, "v0.1.0")
-        self.assertIn("初始功能", notes)
-        self.assertIn("QuotaPeek-0.1.0.dmg", notes)
-        self.assertIn("首个版本", notes)
-
-    def test_next_release_only_includes_new_commits(self):
-        self.commit("0.1.0", "旧功能")
-        self.commit("0.2.0", "新的功能")
+    def test_notes_come_from_changelog_entry(self):
+        self.commit("0.1.0", "提交标题不应出现在说明里")
+        self.commit("0.2.0", "另一个提交")
+        (self.root / "CHANGELOG.md").write_text(
+            "# 更新记录\n\n## 0.2.0（2026-12-03）\n\n### Added\n- 用户可见的新功能。\n", encoding="utf-8")
         notes = release.generate_notes(self.root, "v0.2.0")
-        self.assertNotIn("旧功能", notes)
-        self.assertIn("新的功能", notes)
-        self.assertIn("相对 v0.1.0", notes)
+        self.assertIn("用户可见的新功能。", notes)
+        self.assertIn("支持 Codex、MiniMax、DeepSeek 与 Antigravity", notes)
+        self.assertNotIn("提交标题不应出现在说明里", notes)
+        self.assertNotIn("另一个提交", notes)
+
+    def test_missing_or_empty_changelog_entry_fails(self):
+        self.commit("0.1.0", "初始功能")
+        with self.assertRaises(ValueError):
+            release.generate_notes(self.root, "v0.1.0")
+        (self.root / "CHANGELOG.md").write_text(
+            "# 更新记录\n\n## 0.3.0\n\n- 尚未发布的条目。\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            release.generate_notes(self.root, "v0.1.0")
+        (self.root / "CHANGELOG.md").write_text("# 更新记录\n\n## 0.1.0\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            release.generate_notes(self.root, "v0.1.0")
 
     def test_mismatched_or_nonstandard_version_fails(self):
         self.commit("0.1.0", "初始功能")
