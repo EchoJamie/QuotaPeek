@@ -133,3 +133,9 @@
 "服务商" = "Providers";
 "取消在状态栏显示" = "Stop showing in menu bar";
 "其中赠金 %1$@" = "Includes %1$@ in grants";
+"尚未连接服务商" = "No provider connected yet";
+"连接服务商后，额度卡片会显示在这里。" = "Quota cards appear here once you connect a provider.";
+"拖动卡片可调整顺序" = "Drag cards to reorder";
+"上移" = "Move Up";
+"下移" = "Move Down";
+

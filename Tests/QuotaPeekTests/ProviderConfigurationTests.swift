@@ -30,4 +30,35 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertEqual(SettingsPage.allCases.compactMap(\.provider), Provider.allCases)
         XCTAssertEqual(Set(SettingsPage.allCases.map(\.id)).count, SettingsPage.allCases.count)
     }
+    func testCardOrderPersistsRoundTrip() throws {
+        var preferences = Preferences()
+        preferences.cardOrder = [.deepseek, .codex, .minimax]
+        let data = try JSONEncoder().encode(preferences)
+        XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: data).cardOrder, [.deepseek, .codex, .minimax])
+    }
+    func testOrderedCardsFiltersConfiguredInUserOrder() {
+        var preferences = Preferences()
+        XCTAssertEqual(preferences.orderedCards(configured: [.codex, .deepseek]), [.codex, .deepseek])
+        preferences.cardOrder = [.deepseek, .codex, .minimax]
+        XCTAssertEqual(preferences.orderedCards(configured: [.codex, .deepseek]), [.deepseek, .codex])
+        XCTAssertEqual(preferences.orderedCards(configured: [.minimax]), [.minimax])
+        XCTAssertEqual(preferences.orderedCards(configured: []), [])
+    }
+    func testSanitizedCardOrderDropsUnknownAndDuplicates() {
+        var preferences = Preferences()
+        preferences.cardOrder = [.minimax, .minimax]
+        XCTAssertEqual(preferences.orderedCards(configured: Set(Provider.allCases)), [.minimax, .codex, .deepseek])
+    }
+    func testSetCardOrderKeepsUnconfiguredSlots() {
+        var preferences = Preferences()
+        let configured: Set<Provider> = [.codex, .deepseek]
+        preferences.setCardOrder(visible: [.deepseek, .codex], configured: configured)
+        XCTAssertEqual(preferences.cardOrder, [.deepseek, .minimax, .codex])
+        XCTAssertEqual(preferences.orderedCards(configured: configured), [.deepseek, .codex])
+        // 数量不符时忽略本次修改
+        preferences.setCardOrder(visible: [.codex], configured: configured)
+        XCTAssertEqual(preferences.cardOrder, [.deepseek, .minimax, .codex])
+        // 之后重新配置的平台回到未移动过的默认槽位
+        XCTAssertEqual(preferences.orderedCards(configured: Set(Provider.allCases)), [.deepseek, .minimax, .codex])
+    }
 }

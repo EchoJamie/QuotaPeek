@@ -46,7 +46,7 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
         print(failure or f"演示进程异常退出：{status}", file=sys.stderr)
         print(f"诊断日志：{log}", file=sys.stderr)
         raise SystemExit(1)
-    for kind in ("menu", "settings", "settings-codex", "settings-minimax", "settings-deepseek", "settings-alerts"):
+    for kind in ("menu", "menu-empty", "settings", "settings-codex", "settings-minimax", "settings-deepseek", "settings-alerts"):
         for scheme in ("light", "dark"):
             path = destination / f"{kind}-preview-{scheme}.png"
             if not path.is_file() or path.stat().st_mtime < started or path.stat().st_size < 1000:
@@ -61,4 +61,4 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
         raise SystemExit("实际状态栏控件与数字切换验证失败")
     if "Preview localization: " + expected_title not in log.read_text():
         raise SystemExit(f"语言未正确匹配：{language}，详见 {log}")
-    print(f"{language} 启动、语言匹配与视图导出通过：12 张预览；采样峰值 RSS {peak_rss / 1024:.1f} MiB")
+    print(f"{language} 启动、语言匹配与视图导出通过：13 张预览；采样峰值 RSS {peak_rss / 1024:.1f} MiB")

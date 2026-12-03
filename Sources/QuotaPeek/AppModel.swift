@@ -85,6 +85,22 @@ import QuotaPeekCore
         }
         persistPreferences()
     }
+    var configuredProviders: Set<Provider> {
+        Set(Provider.allCases.filter { coordinator.states[$0]?.configured == true })
+    }
+    func visibleCards() -> [Provider] {
+        preferences.orderedCards(configured: configuredProviders)
+    }
+    func setCardOrder(_ visible: [Provider]) {
+        preferences.setCardOrder(visible: visible, configured: configuredProviders)
+        persistPreferences()
+    }
+    func moveCard(_ provider: Provider, offset: Int) {
+        var cards = visibleCards()
+        guard let index = cards.firstIndex(of: provider), cards.indices.contains(index + offset) else { return }
+        cards.swapAt(index, index + offset)
+        setCardOrder(cards)
+    }
     func menuValue(at date: Date) -> String {
         guard !preferences.pinnedMetric.isEmpty else { return "" }
         let provider = preferences.pinnedProvider
@@ -248,6 +264,7 @@ import QuotaPeekCore
             for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
               let pages = [("menu", AnyView(MenuPanel(model: self))), ("settings", AnyView(SettingsPanel(model: self)))]
                 + SettingsPage.allCases.filter { $0 != .general }.map { ("settings-" + $0.rawValue, AnyView(SettingsPanel(model: self, initialPage: $0))) }
+                + [("menu-empty", AnyView(MenuPanel(model: Self.emptyPreviewModel())))]
               for (kind, content) in pages {
                 let originalNotifications = preferences.notificationsEnabled
                 if kind == "settings-alerts" { preferences.notificationsEnabled = true }
@@ -259,7 +276,7 @@ import QuotaPeekCore
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(nanoseconds: 100_000_000)
-                if kind == "menu" {
+                if kind == "menu" || kind == "menu-empty" {
                     window.setContentSize(host.fittingSize)
                     host.layoutSubtreeIfNeeded()
                     try await Task.sleep(nanoseconds: 100_000_000)
@@ -343,6 +360,16 @@ import QuotaPeekCore
             print("Status bar values: passed")
         } catch { print(L10n.text("预览导出失败")) }
         shutdown(); NSApp.terminate(nil)
+    }
+    /// 空状态预览用的模型：全部未配置，渲染引导卡。
+    static func emptyPreviewModel() -> AppModel {
+        let model = AppModel(startupActions: false)
+        for provider in Provider.allCases {
+            // 先配置占位连接再清除，绕过 configure 对「已未配置」的幂等保护，确保状态重置。
+            model.coordinator.configure(provider, connection: Connection())
+            model.coordinator.configure(provider, connection: nil)
+        }
+        return model
     }
     static func demoSnapshots() -> [Snapshot] {
         let now = Date()

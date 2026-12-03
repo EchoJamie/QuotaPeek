@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import QuotaPeekCore
 
 extension Provider {
@@ -9,6 +10,7 @@ extension Provider {
 struct MenuPanel: View {
     @ObservedObject var model: AppModel
     @State private var contentHeight: CGFloat = 1
+    @State private var draggingProvider: Provider?
     private var maximumCardsHeight: CGFloat {
         max(120, (NSScreen.main?.visibleFrame.height ?? 800) - 150)
     }
@@ -27,8 +29,26 @@ struct MenuPanel: View {
                 }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
                 ScrollView {
                     VStack(spacing: 10) {
-                        ForEach(Provider.allCases) { provider in
-                            ProviderCard(model: model, provider: provider, now: context.date)
+                        let cards = model.visibleCards()
+                        if cards.isEmpty {
+                            EmptyGuideCard()
+                        } else {
+                            ForEach(cards) { provider in
+                                ProviderCard(model: model, provider: provider, now: context.date)
+                                    .onDrag {
+                                        draggingProvider = provider
+                                        return NSItemProvider(object: provider.rawValue as NSString)
+                                    }
+                                    .onDrop(of: [.text], delegate: CardDropDelegate(
+                                        target: provider, dragged: draggingProvider,
+                                        onMove: moveCard(_:over:), onFinish: { draggingProvider = nil }))
+                            }
+                            if cards.count > 1 {
+                                Text(L10n.text("拖动卡片可调整顺序"))
+                                    .font(.system(size: 10)).foregroundStyle(.tertiary)
+                                    .frame(maxWidth: .infinity)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
                     .padding(.horizontal, 14).padding(.bottom, 8)
@@ -67,6 +87,14 @@ struct MenuPanel: View {
             .focusEffectDisabled()
             .disclosureGroupStyle(NonFocusableDisclosureStyle())
             .background(MenuBackdrop())
+        }
+    }
+    private func moveCard(_ dragged: Provider, over target: Provider) {
+        var cards = model.visibleCards()
+        guard let from = cards.firstIndex(of: dragged), let to = cards.firstIndex(of: target), from != to else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            cards.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+            model.setCardOrder(cards)
         }
     }
 }
@@ -126,11 +154,6 @@ private struct ProviderCard: View {
     let provider: Provider
     let now: Date
     private var state: ProviderState { model.coordinator.states[provider] ?? ProviderState() }
-    private var cardBackground: Color {
-        if reduceTransparency { return Color(nsColor: .controlBackgroundColor) }
-        if colorScheme == .dark { return Color(red: 0.105, green: 0.12, blue: 0.18).opacity(0.92) }
-        return Color.white.opacity(0.88)
-    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
@@ -187,8 +210,11 @@ private struct ProviderCard: View {
             }
         }
         .padding(13)
-        .background(cardBackground, in: RoundedRectangle(cornerRadius: 12))
+        .background(menuCardBackground(colorScheme: colorScheme, reduceTransparency: reduceTransparency),
+                    in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+        .accessibilityAction(named: L10n.text("上移")) { model.moveCard(provider, offset: -1) }
+        .accessibilityAction(named: L10n.text("下移")) { model.moveCard(provider, offset: 1) }
     }
     private func updatedLabel(_ date: Date) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
@@ -196,6 +222,52 @@ private struct ProviderCard: View {
         if minutes < 60 { return L10n.text("%1$@分钟前", String(minutes)) }
         if minutes < 1440 { return L10n.text("%1$@小时前", String(minutes / 60)) }
         return L10n.text("%1$@天前", String(minutes / 1440))
+    }
+}
+
+private func menuCardBackground(colorScheme: ColorScheme, reduceTransparency: Bool) -> Color {
+    if reduceTransparency { return Color(nsColor: .controlBackgroundColor) }
+    if colorScheme == .dark { return Color(red: 0.105, green: 0.12, blue: 0.18).opacity(0.92) }
+    return Color.white.opacity(0.88)
+}
+
+private struct EmptyGuideCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 12) {
+                ForEach(Provider.allCases) { provider in
+                    ProviderIcon(provider: provider)
+                }
+            }
+            Text(L10n.text("尚未连接服务商")).font(.system(size: 13, weight: .semibold))
+            Text(L10n.text("连接服务商后，额度卡片会显示在这里。"))
+                .font(.caption).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20).padding(.horizontal, 13)
+        .background(menuCardBackground(colorScheme: colorScheme, reduceTransparency: reduceTransparency),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+    }
+}
+
+private struct CardDropDelegate: DropDelegate {
+    let target: Provider
+    let dragged: Provider?
+    let onMove: (Provider, Provider) -> Void
+    let onFinish: () -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged, dragged != target else { return }
+        onMove(dragged, target)
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        onFinish()
+        return true
     }
 }
 
