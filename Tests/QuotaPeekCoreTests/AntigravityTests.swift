@@ -84,10 +84,12 @@ final class AntigravityTests: XCTestCase {
         XCTAssertNoThrow(try AntigravityClient.interpret(AntigravityProbe(outputLine: realPayload, stderrText: "", exitCode: nil, timedOut: false)))
     }
 
-    func testLocateFindsHomebrewInstall() {
-        // 本机通过 brew cask 安装在 /opt/homebrew/bin/agy；至少 PATH 或候选路径其一应命中
-        XCTAssertNotNil(AntigravityClient.locate())
+    func testLocateResolvesCustomExecutablePath() throws {
+        // 自定义路径必须指向可执行文件，不存在时返回 nil；不依赖本机是否安装 agy
         XCTAssertNil(AntigravityClient.locate(customPath: "/nonexistent/agy"))
-        XCTAssertEqual(AntigravityClient.locate(customPath: "/opt/homebrew/bin/agy"), "/opt/homebrew/bin/agy")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("agy-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: url.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(AntigravityClient.locate(customPath: url.path), url.path)
     }
 }
