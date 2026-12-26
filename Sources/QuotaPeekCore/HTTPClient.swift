@@ -86,7 +86,19 @@ final class BoundedResponse: NSObject, URLSessionDataDelegate, @unchecked Sendab
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard request.url?.scheme == "https", request.url?.host == task.originalRequest?.url?.host else {
+        func effectivePort(for url: URL?) -> Int? {
+            guard let url else { return nil }
+            if let port = url.port { return port }
+            switch url.scheme?.lowercased() {
+            case "https": return 443
+            case "http": return 80
+            default: return nil
+            }
+        }
+        guard request.url?.scheme?.lowercased() == "https",
+              request.url?.host?.lowercased() == task.originalRequest?.url?.host?.lowercased(),
+              effectivePort(for: request.url) == effectivePort(for: task.originalRequest?.url) else {
+            finish(.failure(UsageError.unavailable(LocalizedText("接口地址发生跳转，请检查站点或更新应用"))))
             completionHandler(nil); return
         }
         completionHandler(request)
@@ -124,7 +136,7 @@ public struct ProviderClient {
             case 401, 403: throw UsageError.authentication
             case 429: throw UsageError.rateLimited(Self.retryDate(response.value(forHTTPHeaderField: "Retry-After")))
             case 300..<400: throw UsageError.unavailable(LocalizedText("接口地址发生跳转，请检查站点或更新应用"))
-            case 404: throw UsageError.unavailable(LocalizedText("未找到额度接口，请检查订阅站点"))
+            case 404: throw UsageError.unavailable(LocalizedText("未找到额度接口，请检查服务商配置或更新应用"))
             default: throw UsageError.unavailable(LocalizedText("服务暂时不可用（HTTP %1$@）", String(response.statusCode)))
             }
             return data
@@ -135,15 +147,23 @@ public struct ProviderClient {
             throw error.code == .timedOut ? UsageError.timedOut : UsageError.network
         } catch { throw UsageError.network }
     }
+    public static let maximumRetryInterval: TimeInterval = 3600
+
     public static func retryDate(_ value: String?, now: Date = Date()) -> Date {
-        if let value, let seconds = Double(value), seconds.isFinite, seconds >= 0 {
-            return now.addingTimeInterval(max(1, seconds))
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty, let seconds = Double(trimmed), seconds.isFinite, seconds >= 0 {
+            return now.addingTimeInterval(min(maximumRetryInterval, max(1, seconds)))
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
-        if let value, let date = formatter.date(from: value), date > now { return date }
+        if !trimmed.isEmpty, let date = formatter.date(from: trimmed) {
+            if date > now {
+                return now.addingTimeInterval(min(maximumRetryInterval, max(1, date.timeIntervalSince(now))))
+            }
+            return now.addingTimeInterval(1)
+        }
         return now.addingTimeInterval(300)
     }
 }

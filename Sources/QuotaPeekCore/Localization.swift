@@ -55,7 +55,8 @@ public enum L10n {
         return selected == .system ? .current : Locale(identifier: selected.rawValue)
     }
     static func bundle(for language: String) -> Bundle? {
-        resourceBundle.url(forResource: language.lowercased(), withExtension: "lproj").flatMap(Bundle.init(url:))
+        resourceBundle.url(forResource: language, withExtension: "lproj").flatMap(Bundle.init(url:))
+            ?? resourceBundle.url(forResource: language.lowercased(), withExtension: "lproj").flatMap(Bundle.init(url:))
     }
     public static func text(_ key: String, _ arguments: String...) -> String {
         resolve(key, arguments: arguments)
@@ -67,6 +68,6 @@ public enum L10n {
     static func localized(_ key: String, arguments: [String] = [], bundle: Bundle) -> String {
         let value = bundle.localizedString(forKey: key, value: nil, table: nil)
         guard !arguments.isEmpty else { return value }
-        return String(format: value, locale: Locale.current, arguments: arguments)
+        return String(format: value, locale: L10n.locale, arguments: arguments)
     }
 }

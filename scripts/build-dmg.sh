@@ -10,10 +10,18 @@ if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
     exit 1
 fi
 dmg_path="$project_root/dist/QuotaPeek-$version.dmg"
-staging_dir="$(mktemp -d "${TMPDIR:-/tmp}/quotapeek-dmg.XXXXXX")"
+mkdir -p "$project_root/.build" "$project_root/dist"
+staging_dir="$(mktemp -d "$project_root/.build/quotapeek-dmg.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
-ditto "$app_path" "$staging_dir/QuotaPeek.app"
-ln -s /Applications "$staging_dir/Applications"
-hdiutil create -volname QuotaPeek -srcfolder "$staging_dir" -format UDZO -ov "$dmg_path"
-hdiutil verify "$dmg_path"
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+staging_dmg="$staging_dir/QuotaPeek-$version.dmg"
+staging_root="$staging_dir/root"
+mkdir -p "$staging_root"
+ditto "$app_path" "$staging_root/QuotaPeek.app"
+ln -s /Applications "$staging_root/Applications"
+hdiutil create -volname QuotaPeek -srcfolder "$staging_root" -format UDZO -ov "$staging_dmg"
+hdiutil verify "$staging_dmg"
+mv -f "$staging_dmg" "$dmg_path"
 printf '已打包：%s\n' "$dmg_path"

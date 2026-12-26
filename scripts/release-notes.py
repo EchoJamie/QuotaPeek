@@ -33,7 +33,7 @@ def changelog_section(root, version):
     if not path.is_file():
         raise ValueError(f"缺少 CHANGELOG.md，无法生成 {version} 的更新记录")
     text = path.read_text(encoding="utf-8")
-    pattern = re.compile(rf"^## {re.escape(version)}(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", re.S | re.M)
+    pattern = re.compile(rf"^## {re.escape(version)}(?![\d.\-+_A-Za-z])[^\n]*\n(.*?)(?=^## |\Z)", re.S | re.M)
     match = pattern.search(text)
     if not match:
         raise ValueError(f"CHANGELOG.md 中没有 {version} 的条目，请先按发布批次整理更新记录")
@@ -41,6 +41,12 @@ def changelog_section(root, version):
     if not section:
         raise ValueError(f"CHANGELOG.md 中 {version} 的条目为空，请先补充用户可见变化")
     return section
+
+
+def check_release(root, tag):
+    version = check_version(root, tag)
+    changelog_section(root, version)
+    return version
 
 
 def generate_notes(root, tag):
@@ -71,7 +77,7 @@ def main():
     parser.add_argument("--output", type=pathlib.Path)
     args = parser.parse_args()
     if args.check:
-        print(f"版本核对通过：{check_version(ROOT, args.tag)}")
+        print(f"版本核对通过：{check_release(ROOT, args.tag)}")
     else:
         notes = generate_notes(ROOT, args.tag)
         if args.output:

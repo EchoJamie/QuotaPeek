@@ -7,7 +7,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 binary = root / "dist/QuotaPeek.app/Contents/MacOS/QuotaPeek"
-for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), ("en", "Settings"), ("fr", "Settings")]:
+for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設定"), ("en", "Settings"), ("fr", "Settings")]:
     destination = root / ".build/previews" / language
     destination.mkdir(parents=True, exist_ok=True)
     log = root / f".build/preview-export-{language}.log"
@@ -15,7 +15,7 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
         raise SystemExit("请先运行 scripts/build-app.sh")
 
     started = time.time()
-    with log.open("w") as output:
+    with log.open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
             [str(binary), "-AppleLanguages", f"({language})", "--demo", "--export-preview", str(destination)] + (["--verify-language-switch"] if language == "zh-Hans" else []),
             stdout=output, stderr=output,
@@ -29,7 +29,7 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
                     failure = "启动或渲染超过 20 秒"
                     break
                 result = subprocess.run(
-                    ["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True, check=False,
+                    ["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                 ).stdout.strip()
                 if result:
                     peak_rss = max(peak_rss, int(result))
@@ -46,19 +46,21 @@ for language, expected_title in [("zh-Hans", "设置"), ("zh-Hant", "設置"), (
         print(failure or f"演示进程异常退出：{status}", file=sys.stderr)
         print(f"诊断日志：{log}", file=sys.stderr)
         raise SystemExit(1)
-    for kind in ("menu", "menu-empty", "settings", "settings-codex", "settings-minimax", "settings-deepseek", "settings-antigravity", "settings-alerts"):
+    pages = ("menu", "menu-empty", "settings", "settings-codex", "settings-minimax", "settings-deepseek", "settings-antigravity", "settings-alerts")
+    for kind in pages:
         for scheme in ("light", "dark"):
             path = destination / f"{kind}-preview-{scheme}.png"
             if not path.is_file() or path.stat().st_mtime < started or path.stat().st_size < 1000:
                 raise SystemExit(f"未生成有效的新预览：{path}")
-    if language == "zh-Hans" and "Language switching: passed" not in log.read_text():
+    log_text = log.read_text(encoding="utf-8", errors="replace")
+    if language == "zh-Hans" and "Language switching: passed" not in log_text:
         raise SystemExit("运行中语言切换检查失败")
-    if "Menu fits: passed" not in log.read_text():
+    if "Menu fits: passed" not in log_text:
         raise SystemExit("默认额度面板仍存在溢出")
-    if "Status bar unpin: passed" not in log.read_text():
+    if "Status bar unpin: passed" not in log_text:
         raise SystemExit("状态栏取消固定检查失败")
-    if "Status bar values: passed" not in log.read_text():
+    if "Status bar values: passed" not in log_text:
         raise SystemExit("实际状态栏控件与数字切换验证失败")
-    if "Preview localization: " + expected_title not in log.read_text():
+    if "Preview localization: " + expected_title not in log_text:
         raise SystemExit(f"语言未正确匹配：{language}，详见 {log}")
-    print(f"{language} 启动、语言匹配与视图导出通过：13 张预览；采样峰值 RSS {peak_rss / 1024:.1f} MiB")
+    print(f"{language} 启动、语言匹配与视图导出通过：{len(pages) * 2} 张预览；采样峰值 RSS {peak_rss / 1024:.1f} MiB")

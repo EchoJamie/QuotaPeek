@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 import QuotaPeekCore
 
@@ -15,6 +16,7 @@ private final class WeakObject {
         let menu = ManagedWindow()
         let settings = ManagedWindow()
         var references: [WeakObject] = []
+        var succeeded = false
         do {
             for round in 0..<320 {
                 autoreleasepool {
@@ -70,10 +72,11 @@ private final class WeakObject {
             log("Memory phase: idle")
             for _ in 0..<18 { try await Task.sleep(nanoseconds: 10_000_000_000) }
             log("Memory check: passed")
+            succeeded = true
         } catch { log("Memory check: failed: \(error)") }
         menu.close(); settings.close()
         model.shutdown()
-        NSApp.terminate(nil)
+        if succeeded { NSApp.terminate(nil) } else { Darwin.exit(1) }
     }
 
     private static func log(_ message: String) {

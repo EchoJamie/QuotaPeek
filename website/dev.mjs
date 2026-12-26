@@ -30,4 +30,7 @@ const server = createServer(async (request, response) => {
   }
 });
 server.listen(port, '127.0.0.1', () => console.log(`产品站预览：http://127.0.0.1:${server.address().port}（修改源码后重启）`));
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close());
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
+  server.close();
+  server.closeAllConnections?.();
+});

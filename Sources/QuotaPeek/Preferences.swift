@@ -17,6 +17,44 @@ struct Preferences: Codable {
     // 可选字段：旧版本配置没有这些键，解码缺省、编码跳过，保持 JSON 原样兼容。
     var antigravityEnabled: Bool? = nil
     var antigravityPath: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case codexEnabled, codexPath, miniMaxRegion, miniMaxNote, deepSeekNote
+        case pinnedProvider, pinnedMetric, notificationsEnabled, quotaThreshold
+        case cnyThreshold, usdThreshold, cardOrder, antigravityEnabled, antigravityPath
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        codexEnabled = try container.decodeIfPresent(Bool.self, forKey: .codexEnabled) ?? true
+        codexPath = try container.decodeIfPresent(String.self, forKey: .codexPath) ?? ""
+        miniMaxRegion = (try container.decodeIfPresent(String.self, forKey: .miniMaxRegion))
+            .flatMap(MiniMaxRegion.init(rawValue:)) ?? .china
+        miniMaxNote = try container.decodeIfPresent(String.self, forKey: .miniMaxNote) ?? ""
+        deepSeekNote = try container.decodeIfPresent(String.self, forKey: .deepSeekNote) ?? ""
+        if let rawPinned = try container.decodeIfPresent(String.self, forKey: .pinnedProvider) {
+            if let provider = Provider(rawValue: rawPinned) {
+                pinnedProvider = provider
+                pinnedMetric = try container.decodeIfPresent(String.self, forKey: .pinnedMetric) ?? (provider == .codex ? "codex/primary" : "")
+            } else {
+                pinnedProvider = .codex
+                pinnedMetric = ""
+            }
+        } else {
+            pinnedProvider = .codex
+            pinnedMetric = try container.decodeIfPresent(String.self, forKey: .pinnedMetric) ?? "codex/primary"
+        }
+        notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
+        quotaThreshold = try container.decodeIfPresent(Double.self, forKey: .quotaThreshold) ?? 20.0
+        cnyThreshold = try container.decodeIfPresent(Double.self, forKey: .cnyThreshold) ?? 10.0
+        usdThreshold = try container.decodeIfPresent(Double.self, forKey: .usdThreshold) ?? 2.0
+        cardOrder = (try container.decodeIfPresent([String].self, forKey: .cardOrder))?
+            .compactMap(Provider.init(rawValue:))
+        antigravityEnabled = try container.decodeIfPresent(Bool.self, forKey: .antigravityEnabled)
+        antigravityPath = try container.decodeIfPresent(String.self, forKey: .antigravityPath)
+    }
     func connection(for provider: Provider, key: String = "") -> Connection? {
         switch provider {
         case .codex: return codexEnabled ? Connection(cliPath: codexPath) : nil
@@ -32,10 +70,20 @@ struct Preferences: Codable {
         case .deepseek: deepSeekNote = note
         }
     }
-    static func load() -> Preferences {
-        guard let data = UserDefaults.standard.data(forKey: "preferences"),
-              let value = try? JSONDecoder().decode(Preferences.self, from: data) else { return Preferences() }
-        return value
+    private static func defaultPreferences(hasCodexCLI: () -> Bool) -> Preferences {
+        var initial = Preferences()
+        if !hasCodexCLI() {
+            initial.codexEnabled = false
+            initial.pinnedMetric = ""
+        }
+        return initial
+    }
+    static func load(from defaults: UserDefaults = .standard, hasCodexCLI: () -> Bool = { CodexClient.locate() != nil }) -> Preferences {
+        guard let data = defaults.data(forKey: "preferences"),
+              let decoded = try? JSONDecoder().decode(Preferences.self, from: data) else {
+            return defaultPreferences(hasCodexCLI: hasCodexCLI)
+        }
+        return decoded
     }
     func save() { if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "preferences") } }
 }
@@ -58,7 +106,7 @@ extension Preferences {
     }
     /// 把拖拽后的可见顺序写回完整顺序，未配置的平台保持原有槽位；数量不符时忽略本次修改。
     mutating func setCardOrder(visible: [Provider], configured: Set<Provider>) {
-        guard visible.count == configured.count else { return }
+        guard visible.count == configured.count, Set(visible) == configured else { return }
         var order = sanitizedCardOrder()
         var remaining = visible[...]
         for index in order.indices where configured.contains(order[index]) {

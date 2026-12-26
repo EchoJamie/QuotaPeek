@@ -24,22 +24,80 @@ enum SettingsPage: Hashable, CaseIterable, Identifiable {
 
 struct SettingsPanel: View {
     @ObservedObject var model: AppModel
+    private let fixedInitialPage: Bool
     @State private var selectedPage: SettingsPage
-    @State private var didLoad = false
-    @State private var codexPath = ""
-    @State private var codexEnabled = true
+    @State private var codexPath: String
+    @State private var codexEnabled: Bool
     @State private var miniMaxKey = ""
     @State private var deepSeekKey = ""
-    @State private var region = MiniMaxRegion.china
-    @State private var miniMaxNote = ""
-    @State private var deepSeekNote = ""
-    @State private var antigravityPath = ""
-    @State private var antigravityEnabled = false
-    init(model: AppModel, initialPage: SettingsPage = .general) {
+    @State private var region: MiniMaxRegion
+    @State private var miniMaxNote: String
+    @State private var deepSeekNote: String
+    @State private var antigravityPath: String
+    @State private var antigravityEnabled: Bool
+    @State private var detectedCodexPath: String? = nil
+    @State private var codexProbeCompleted = false
+    @State private var codexProbeNonce = 0
+    @State private var detectedAntigravityPath: String? = nil
+    @State private var antigravityProbeCompleted = false
+    @State private var antigravityProbeNonce = 0
+    struct ParsedThreshold: Equatable {
+        let value: Double
+        let wasClamped: Bool
+    }
+    private enum ThresholdField: Hashable { case cny, usd }
+    private static var invalidThresholdNotice: String { L10n.text("请输入 0 至 1,000,000 之间的有效数字") }
+    private static var clampedThresholdNotice: String { L10n.text("提醒阈值已自动调整至有效范围（0–1,000,000）") }
+    @FocusState private var focusedThreshold: ThresholdField?
+    @State private var preserveClampedNotice = false
+    @State private var rateLimitWakeDate: Date?
+    @State private var cnyThresholdText = ""
+    @State private var usdThresholdText = ""
+
+    static func formatThreshold(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        let clamped = max(0, min(1_000_000, value))
+        if clamped == 0 { return "0" }
+        if clamped.rounded() == clamped {
+            return String(Int(clamped))
+        }
+        guard let decimal = Decimal(string: String(clamped), locale: Locale(identifier: "en_US_POSIX")) else {
+            return "0"
+        }
+        let formatted = NSDecimalNumber(decimal: decimal).description(withLocale: Locale(identifier: "en_US_POSIX"))
+        return formatted.range(of: Self.thresholdPattern, options: .regularExpression) != nil ? formatted : "0"
+    }
+
+    private static let thresholdPattern = #"\A[+-]?(?:(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]*)?|\.[0-9]+)\z"#
+
+    static func parseThreshold(_ text: String) -> ParsedThreshold? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.range(of: Self.thresholdPattern, options: .regularExpression) != nil else { return nil }
+        let normalized = trimmed.replacingOccurrences(of: ",", with: "")
+        guard let value = Double(normalized), value.isFinite else { return nil }
+        let clamped = max(0, min(1_000_000, value))
+        return ParsedThreshold(value: clamped, wasClamped: clamped != value)
+    }
+    init(model: AppModel, initialPage: SettingsPage? = nil) {
         self.model = model
-        _selectedPage = State(initialValue: initialPage)
+        fixedInitialPage = initialPage != nil
+        _selectedPage = State(initialValue: initialPage ?? model.settingsPage)
+        _codexPath = State(initialValue: model.preferences.codexPath)
+        _codexEnabled = State(initialValue: model.preferences.codexEnabled)
+        _region = State(initialValue: model.preferences.miniMaxRegion)
+        _miniMaxNote = State(initialValue: model.preferences.miniMaxNote)
+        _deepSeekNote = State(initialValue: model.preferences.deepSeekNote)
+        _antigravityPath = State(initialValue: model.preferences.antigravityPath ?? "")
+        _antigravityEnabled = State(initialValue: model.preferences.antigravityEnabled ?? false)
+        _cnyThresholdText = State(initialValue: Self.formatThreshold(model.preferences.cnyThreshold))
+        _usdThresholdText = State(initialValue: Self.formatThreshold(model.preferences.usdThreshold))
     }
     var body: some View {
+        let now: Date = { _ = model.currentDate; _ = rateLimitWakeDate; return Date() }()
+        let nextExpiry = selectedPage.provider.flatMap {
+            MenuPanel.nextRateLimitExpiry(in: model.coordinator.states, visible: [$0], after: now)
+        }
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("QuotaPeek").font(.headline).padding(.horizontal, 10).padding(.bottom, 16)
@@ -83,7 +141,7 @@ struct SettingsPanel: View {
                 .scrollIndicators(.hidden)
                 Divider()
                 HStack {
-                    Text(model.notice ?? "")
+                    Text(model.displayedNotice(at: now) ?? "")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     Spacer()
                 }.padding(.horizontal, 20).frame(minHeight: 48)
@@ -92,27 +150,58 @@ struct SettingsPanel: View {
         .environment(\.locale, L10n.locale)
         .frame(width: 720, height: 520)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: selectedPage) { _, _ in model.notice = nil }
-        .onChange(of: model.preferences.quotaThreshold) { _, _ in model.persistPreferences() }
-        .onChange(of: model.preferences.cnyThreshold) { _, value in
-            model.preferences.cnyThreshold = max(0, min(1_000_000, value.isFinite ? value : 10)); model.persistPreferences()
+        .onChange(of: selectedPage) { _, _ in
+            preserveClampedNotice = false
+            model.notice = nil
+            syncThresholdTexts()
         }
-        .onChange(of: model.preferences.usdThreshold) { _, value in
-            model.preferences.usdThreshold = max(0, min(1_000_000, value.isFinite ? value : 2)); model.persistPreferences()
+        .onChange(of: model.settingsPage) { _, page in
+            if !fixedInitialPage { selectedPage = page }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshSystemStatuses()
+        }
+        .onChange(of: model.preferences.quotaThreshold) { _, _ in model.persistPreferences() }
+        .onChange(of: model.preferences.notificationsEnabled) { _, enabled in
+            if !enabled {
+                preserveClampedNotice = false
+                syncThresholdTexts()
+                clearThresholdNoticeIfNeeded()
+            }
+        }
+        .onChange(of: focusedThreshold) { previous, _ in
+            if let previous { normalizeThreshold(previous) }
+        }
+        .onChange(of: cnyThresholdText) { _, value in
+            handleThresholdChange(.cny, value: value)
+        }
+        .onChange(of: usdThresholdText) { _, value in
+            handleThresholdChange(.usd, value: value)
         }
         .onAppear {
-            guard !didLoad else { return }
-            didLoad = true
-            codexPath = model.preferences.codexPath; codexEnabled = model.preferences.codexEnabled
-            region = model.preferences.miniMaxRegion
-            miniMaxNote = model.preferences.miniMaxNote; deepSeekNote = model.preferences.deepSeekNote
-            antigravityPath = model.preferences.antigravityPath ?? ""
-            antigravityEnabled = model.preferences.antigravityEnabled ?? false
+            if !fixedInitialPage { selectedPage = model.settingsPage }
+            model.refreshSystemStatuses()
+        }
+        .onDisappear {
+            rateLimitWakeDate = nil
+        }
+        .task(id: nextExpiry) {
+            guard let expiry = nextExpiry else { return }
+            let delay = expiry.timeIntervalSinceNow + 0.05
+            if delay > 0 {
+                let nanoseconds = UInt64(min(delay, 3605) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanoseconds)
+            }
+            guard !Task.isCancelled else { return }
+            rateLimitWakeDate = Date()
         }
     }
 
     private func navigationButton(_ page: SettingsPage) -> some View {
-        Button { selectedPage = page } label: {
+        Button {
+            selectedPage = page
+            if !fixedInitialPage { model.settingsPage = page }
+        } label: {
             HStack(spacing: 9) {
                 if let provider = page.provider { ProviderIcon(provider: provider, size: 18) }
                 else { Image(systemName: page == .general ? "slider.horizontal.3" : "bell").frame(width: 18) }
@@ -123,7 +212,7 @@ struct SettingsPanel: View {
             .background(selectedPage == page ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+        .buttonStyle(.plain)
         .accessibilityAddTraits(selectedPage == page ? [.isSelected] : [])
     }
 
@@ -149,14 +238,35 @@ struct SettingsPanel: View {
                 TextField(L10n.text("CLI 路径（留空自动查找）"), text: $codexPath).textFieldStyle(.roundedBorder)
                 Button(L10n.text("选择…")) { chooseCLI($codexPath, message: L10n.text("选择 Codex 可执行文件")) }
             }
-            Text(CodexClient.locate(customPath: codexPath).map { L10n.text("已找到：") + $0 } ?? L10n.text("未找到 Codex CLI"))
+            Text(codexProbeCompleted
+                 ? (detectedCodexPath.map { L10n.text("已找到：") + $0 } ?? L10n.text("未找到 Codex CLI"))
+                 : " ")
                 .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+            issueBanner(for: .codex)
             HStack {
                 Text(L10n.text("复用 Codex 当前登录，不保存 OAuth 凭据。"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(L10n.text("保存并刷新")) { model.saveCodex(path: codexPath, enabled: codexEnabled) }
+                Button(L10n.text("保存并刷新")) {
+                    if model.saveCodex(path: codexPath, enabled: codexEnabled) {
+                        codexPath = model.preferences.codexPath
+                    }
+                    codexProbeNonce += 1
+                }
             }
+        }
+        .task(id: "\(codexPath)\u{0}\(codexProbeNonce)") {
+            let query = codexPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if codexProbeCompleted {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            let resolved = await Task.detached(priority: .userInitiated) {
+                CodexClient.locate(customPath: query)
+            }.value
+            guard !Task.isCancelled else { return }
+            detectedCodexPath = resolved
+            codexProbeCompleted = true
         }
     }
 
@@ -167,6 +277,7 @@ struct SettingsPanel: View {
             }
             SecureField(model.savedKeys.contains(.minimax) ? L10n.text("已保存 Key · 留空保留") : L10n.text("Token Plan 订阅 Key"), text: $miniMaxKey)
             TextField(L10n.text("账号备注（可选）"), text: $miniMaxNote)
+            issueBanner(for: .minimax)
             connectionActions(.minimax, key: $miniMaxKey) {
                 if model.saveKey(.minimax, entered: miniMaxKey, region: region, note: miniMaxNote) { miniMaxKey = "" }
             }
@@ -179,6 +290,7 @@ struct SettingsPanel: View {
         Section {
             SecureField(model.savedKeys.contains(.deepseek) ? L10n.text("已保存 Key · 留空保留") : L10n.text("DeepSeek 官方 API Key"), text: $deepSeekKey)
             TextField(L10n.text("账号备注（可选）"), text: $deepSeekNote)
+            issueBanner(for: .deepseek)
             connectionActions(.deepseek, key: $deepSeekKey) {
                 if model.saveKey(.deepseek, entered: deepSeekKey, note: deepSeekNote) { deepSeekKey = "" }
             }
@@ -201,9 +313,17 @@ struct SettingsPanel: View {
                 HStack {
                     Text(L10n.text("DeepSeek 余额 ≤"))
                     Text("¥")
-                    TextField(L10n.text("人民币余额"), value: $model.preferences.cnyThreshold, format: .number).labelsHidden().frame(width: 65)
+                    TextField(L10n.text("人民币余额"), text: $cnyThresholdText)
+                        .labelsHidden()
+                        .frame(width: 92)
+                        .focused($focusedThreshold, equals: .cny)
+                        .onSubmit { normalizeThreshold(.cny) }
                     Text(L10n.text("或 US$"))
-                    TextField(L10n.text("美元余额"), value: $model.preferences.usdThreshold, format: .number).labelsHidden().frame(width: 65)
+                    TextField(L10n.text("美元余额"), text: $usdThresholdText)
+                        .labelsHidden()
+                        .frame(width: 92)
+                        .focused($focusedThreshold, equals: .usd)
+                        .onSubmit { normalizeThreshold(.usd) }
                 }
             }
             if !model.notificationStatus.isEmpty {
@@ -218,15 +338,45 @@ struct SettingsPanel: View {
                 TextField(L10n.text("CLI 路径（留空自动查找）"), text: $antigravityPath).textFieldStyle(.roundedBorder)
                 Button(L10n.text("选择…")) { chooseCLI($antigravityPath, message: L10n.text("选择 Antigravity 可执行文件")) }
             }
-            Text(AntigravityClient.locate(customPath: antigravityPath).map { L10n.text("已找到：") + $0 }
-                 ?? L10n.text("未找到 Antigravity CLI（agy），请先安装并登录"))
+            Text(antigravityProbeCompleted
+                 ? (detectedAntigravityPath.map { L10n.text("已找到：") + $0 }
+                    ?? L10n.text("未找到 Antigravity CLI（agy），请先安装并登录"))
+                 : " ")
                 .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+            issueBanner(for: .antigravity)
             HStack {
                 Text(L10n.text("复用 Antigravity 当前登录，需安装官方 agy CLI。"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(L10n.text("保存并刷新")) { model.saveAntigravity(path: antigravityPath, enabled: antigravityEnabled) }
+                Button(L10n.text("保存并刷新")) {
+                    if model.saveAntigravity(path: antigravityPath, enabled: antigravityEnabled) {
+                        antigravityPath = model.preferences.antigravityPath ?? ""
+                    }
+                    antigravityProbeNonce += 1
+                }
             }
+        }
+        .task(id: "\(antigravityPath)\u{0}\(antigravityProbeNonce)") {
+            let query = antigravityPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if antigravityProbeCompleted {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            let resolved = await Task.detached(priority: .userInitiated) {
+                AntigravityClient.locate(customPath: query)
+            }.value
+            guard !Task.isCancelled else { return }
+            detectedAntigravityPath = resolved
+            antigravityProbeCompleted = true
+        }
+    }
+
+    @ViewBuilder
+    private func issueBanner(for provider: Provider) -> some View {
+        let now: Date = { _ = model.currentDate; _ = rateLimitWakeDate; return Date() }()
+        if let message = model.coordinator.states[provider]?.issueMessage(at: now) {
+            Label(message, systemImage: "exclamationmark.circle")
+                .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -236,19 +386,100 @@ struct SettingsPanel: View {
                 NSWorkspace.shared.open(provider.website(connection: Connection(region: region)))
             }.buttonStyle(.link)
             Spacer()
-            if model.savedKeys.contains(provider) {
+            if model.savedKeys.contains(provider)
+                || model.keychainUpdateBlocked.contains(provider)
+                || model.coordinator.states[provider]?.issue != nil {
                 Button(L10n.text("移除"), role: .destructive) {
-                    model.removeKey(provider)
-                    key.wrappedValue = ""
+                    if model.removeKey(provider) { key.wrappedValue = "" }
                 }
             }
             Button(L10n.text("保存并刷新"), action: save)
         }
     }
+    private func syncThresholdTexts() {
+        cnyThresholdText = Self.formatThreshold(model.preferences.cnyThreshold)
+        usdThresholdText = Self.formatThreshold(model.preferences.usdThreshold)
+    }
+
+    private func clearThresholdNoticeIfNeeded() {
+        if model.notice == Self.invalidThresholdNotice || model.notice == Self.clampedThresholdNotice {
+            model.notice = nil
+        }
+    }
+
+    private func handleThresholdChange(_ field: ThresholdField, value: String) {
+        guard selectedPage == .alerts, model.preferences.notificationsEnabled else { return }
+        if let parsed = Self.parseThreshold(value) {
+            switch field {
+            case .cny:
+                if model.preferences.cnyThreshold != parsed.value {
+                    model.preferences.cnyThreshold = parsed.value
+                    model.persistPreferences()
+                }
+            case .usd:
+                if model.preferences.usdThreshold != parsed.value {
+                    model.preferences.usdThreshold = parsed.value
+                    model.persistPreferences()
+                }
+            }
+        }
+        updateThresholdNotice()
+    }
+
+    private func updateThresholdNotice() {
+        let cny = Self.parseThreshold(cnyThresholdText)
+        let usd = Self.parseThreshold(usdThresholdText)
+        guard let cny, let usd else {
+            preserveClampedNotice = false
+            model.notice = Self.invalidThresholdNotice
+            return
+        }
+        if cny.wasClamped || usd.wasClamped {
+            preserveClampedNotice = false
+            model.notice = Self.clampedThresholdNotice
+            return
+        }
+        if preserveClampedNotice {
+            preserveClampedNotice = false
+            return
+        }
+        clearThresholdNoticeIfNeeded()
+    }
+
+    private func normalizeThreshold(_ field: ThresholdField) {
+        let currentText: String
+        let savedValue: Double
+        switch field {
+        case .cny:
+            currentText = cnyThresholdText
+            savedValue = model.preferences.cnyThreshold
+        case .usd:
+            currentText = usdThresholdText
+            savedValue = model.preferences.usdThreshold
+        }
+        let formatted = Self.formatThreshold(savedValue)
+        guard currentText != formatted else { return }
+        preserveClampedNotice = (Self.parseThreshold(currentText)?.wasClamped == true)
+        switch field {
+        case .cny: cnyThresholdText = formatted
+        case .usd: usdThresholdText = formatted
+        }
+    }
+
     private func chooseCLI(_ target: Binding<String>, message: String) {
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.treatsFilePackagesAsDirectories = true
         panel.message = message
-        if panel.runModal() == .OK, let path = panel.url?.path { target.wrappedValue = path }
+        let handler: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK, let path = panel.url?.path { target.wrappedValue = path }
+        }
+        if let host = NSApp.keyWindow {
+            panel.beginSheetModal(for: host, completionHandler: handler)
+        } else {
+            panel.begin(completionHandler: handler)
+        }
     }
 }

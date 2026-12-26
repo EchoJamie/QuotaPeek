@@ -21,7 +21,7 @@
 
 ## 安装与使用
 
-从 [GitHub Releases](https://github.com/EchoJamie/QuotaPeek/releases) 获取 DMG，将 `QuotaPeek.app` 拖入“应用程序”后打开。应用常驻菜单栏，不显示 Dock 图标。
+从 [GitHub Releases](https://github.com/EchoJamie/QuotaPeek/releases) 获取 DMG，将 `QuotaPeek.app` 拖入“应用程序”后打开。常驻菜单栏时隐藏 Dock 图标；打开设置窗口时临时显示，关闭后自动隐藏。
 
 当前安装包面向 Apple Silicon，最低系统要求为 macOS 14；已在 macOS 15.7.9 验证。
 
@@ -48,7 +48,7 @@
 ./scripts/build-dmg.sh
 ```
 
-应用与安装包输出到 `dist/`，DMG 按版本命名，例如 `QuotaPeek-0.1.0.dmg`。脚本不会安装或启动应用。
+应用与安装包输出到 `dist/`，DMG 按版本命名，例如 `QuotaPeek-0.1.2.dmg`。脚本不会安装或启动应用。如本机没有维护者签名证书，可执行 `QUOTAPEEK_SIGNING_IDENTITY=- ./scripts/build-app.sh` 完成本地检查构建。
 
 ## 开发文档
 

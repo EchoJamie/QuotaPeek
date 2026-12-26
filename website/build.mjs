@@ -5,7 +5,10 @@ import { resolveConfig, escapeHTML } from './config.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
-const output = path.join(directory, 'dist');
+const output = process.argv[2] ? path.resolve(process.argv[2]) : path.join(directory, 'dist');
+if (output === path.parse(output).root || output === root || output === directory) {
+  throw new Error(`不安全的输出目录：${output}`);
+}
 const config = resolveConfig(process.env, await readFile(path.join(root, 'Resources/Info.plist'), 'utf8'));
 const externalLink = (url, label, className = '') => `<a class="${className}" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 const tokens = {
@@ -38,6 +41,7 @@ const assets = {
   'codex.svg': 'Sources/QuotaPeek/Resources/ProviderIcons/codex.svg',
   'minimax.svg': 'Sources/QuotaPeek/Resources/ProviderIcons/minimax.svg',
   'deepseek.svg': 'Sources/QuotaPeek/Resources/ProviderIcons/deepseek.svg',
+  'antigravity.svg': 'Sources/QuotaPeek/Resources/ProviderIcons/antigravity.svg',
   'CodexBar-LICENSE.txt': 'Sources/QuotaPeek/Resources/CodexBar-LICENSE.txt',
 };
 for (const [name, source] of Object.entries(assets)) await copyFile(path.join(root, source), path.join(output, 'assets', name));

@@ -41,7 +41,7 @@ public struct Balance: Equatable, Codable {
     }
     public func formatted(_ value: Decimal? = nil) -> String {
         let formatter = NumberFormatter()
-        formatter.locale = .current
+        formatter.locale = L10n.locale
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
         formatter.currencySymbol = currency == "CNY" ? "¥" : (currency == "USD" ? "US$" : currency + " ")
@@ -68,23 +68,27 @@ public struct Metric: Identifiable, Equatable, Codable {
     public var compactValue: String {
         if let balance { return balance.isAvailable ? balance.formatted() : "—" }
         if isUnlimited { return "∞" }
-        guard let remainingPercent else { return "—" }
+        guard let remainingPercent, remainingPercent.isFinite else { return "—" }
         let clamped = max(0, min(100, remainingPercent))
-        return clamped > 0 && clamped < 1 ? "<1%" : "\(Int(clamped.rounded(.down)))%"
+        let floored = min(100, Int((clamped + 1e-9).rounded(.down)))
+        return clamped > 0 && floored == 0 ? "<1%" : "\(floored)%"
     }
     public var displayValue: String {
         if let balance { return balance.formatted() }
         if isUnlimited { return L10n.text("不限额") }
-        guard let remainingPercent else { return L10n.text("暂不可用") }
+        guard let remainingPercent, remainingPercent.isFinite else { return L10n.text("暂不可用") }
         let clamped = max(0, min(100, remainingPercent))
-        if clamped > 0 && clamped < 1 { return L10n.text("剩余 <1%") }
-        return L10n.text("剩余 %1$@%", String(Int(clamped.rounded(.down))))
+        let floored = min(100, Int((clamped + 1e-9).rounded(.down)))
+        if clamped > 0 && floored == 0 { return L10n.text("剩余 <1%") }
+        return L10n.text("剩余 %1$@%", String(floored))
     }
     public func hasExpired(at date: Date) -> Bool { !isUnlimited && resetsAt.map { $0 <= date } == true }
     public func resetLabel(at date: Date) -> String? {
         guard let resetsAt, !isUnlimited else { return nil }
         let seconds = resetsAt.timeIntervalSince(date)
+        guard seconds.isFinite else { return nil }
         guard seconds > 0 else { return L10n.text("等待更新") }
+        guard seconds < 100 * 365 * 24 * 3600 else { return nil }
         let minutes = Int(ceil(seconds / 60))
         if minutes < 60 { return L10n.text("%1$@分钟后重置", String(minutes)) }
         if minutes < 1440 {

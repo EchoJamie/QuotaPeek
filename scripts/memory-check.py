@@ -10,13 +10,15 @@ root = Path(__file__).resolve().parent.parent
 destination = root / ".build/memory-check"
 destination.mkdir(parents=True, exist_ok=True)
 binary = root / "dist/QuotaPeek.app/Contents/MacOS/QuotaPeek"
+if not binary.is_file():
+    raise SystemExit("请先运行 scripts/build-app.sh")
 log_path = destination / "app.log"
 samples = []
 leak_checks = {}
 started = time.monotonic()
 failure = None
 
-with log_path.open("w") as output:
+with log_path.open("w", encoding="utf-8") as output:
     process = subprocess.Popen([str(binary), "--demo", "--memory-check"], stdout=output, stderr=output)
     print(f"演示检查进程 PID {process.pid}", flush=True)
     phase = "warmup"
@@ -26,12 +28,12 @@ with log_path.open("w") as output:
             if elapsed > 600:
                 failure = "内存检查超时"
                 break
-            log = log_path.read_text()
+            log = log_path.read_text(encoding="utf-8", errors="replace")
             if "Memory phase: idle" in log:
                 phase = "idle"
             elif "Memory phase: baseline" in log:
                 phase = "cycles"
-            result = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True).stdout.strip()
+            result = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
             if result:
                 rss = int(result) / 1024
                 samples.append({"seconds": round(elapsed, 2), "phase": phase, "rss_mib": round(rss, 2)})
@@ -40,11 +42,11 @@ with log_path.open("w") as output:
                     break
             stage = "baseline" if phase == "cycles" else "final" if phase == "idle" else None
             if stage and stage not in leak_checks:
-                report = subprocess.run(["leaks", "--noContent", str(process.pid)], capture_output=True, text=True, timeout=60)
-                (destination / f"leaks-{stage}.txt").write_text(report.stdout + report.stderr)
-                mapping = subprocess.run(["vmmap", "-summary", str(process.pid)], capture_output=True, text=True, timeout=30)
-                (destination / f"vmmap-{stage}.txt").write_text(mapping.stdout + mapping.stderr)
-                descriptors = subprocess.run(["lsof", "-p", str(process.pid), "-F", "f"], capture_output=True, text=True, timeout=15).stdout
+                report = subprocess.run(["leaks", "--noContent", str(process.pid)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                (destination / f"leaks-{stage}.txt").write_text(report.stdout + report.stderr, encoding="utf-8")
+                mapping = subprocess.run(["vmmap", "-summary", str(process.pid)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                (destination / f"vmmap-{stage}.txt").write_text(mapping.stdout + mapping.stderr, encoding="utf-8")
+                descriptors = subprocess.run(["lsof", "-p", str(process.pid), "-F", "f"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15).stdout
                 count = sum(line[1:].isdigit() for line in descriptors.splitlines() if line.startswith("f"))
                 footprint = [line.strip() for line in mapping.stdout.splitlines() if line.startswith("Physical footprint")]
                 leak_checks[stage] = {"exit_code": report.returncode, "file_descriptors": count, "footprint": footprint}
@@ -57,11 +59,11 @@ with log_path.open("w") as output:
             process.kill()
         status = process.wait()
 
-with (destination / "samples.csv").open("w") as output:
+with (destination / "samples.csv").open("w", encoding="utf-8", newline="") as output:
     writer = csv.DictWriter(output, fieldnames=["seconds", "phase", "rss_mib"])
     writer.writeheader()
     writer.writerows(samples)
-log = log_path.read_text()
+log = log_path.read_text(encoding="utf-8", errors="replace")
 summary = {
     "duration_seconds": round(time.monotonic() - started, 1),
     "peak_rss_mib": max((sample["rss_mib"] for sample in samples), default=0),
@@ -76,7 +78,7 @@ summary = {
     "exit_code": status,
     "failure": failure,
 }
-(destination / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+(destination / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
 if failure or status != 0 or not summary["completed"] or not summary["lifecycle_passed"]:
     raise SystemExit(1)

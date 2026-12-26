@@ -3,8 +3,7 @@ import XCTest
 
 final class LocalizationTests: XCTestCase {
     private func bundle(_ language: String) throws -> Bundle {
-        let path = try XCTUnwrap(L10n.resourceBundle.path(forResource: language.lowercased(), ofType: "lproj"))
-        return try XCTUnwrap(Bundle(path: path))
+        try XCTUnwrap(L10n.bundle(for: language))
     }
 
     func testEnglishAndChineseFormatting() throws {
@@ -34,18 +33,41 @@ final class LocalizationTests: XCTestCase {
                 .map { String(value[Range($0.range, in: value)!]) }.sorted()
         }
         for (key, value) in english {
+            let zhHans = chinese[key]!
+            let zhHant = traditional[key]!
             XCTAssertFalse(value.isEmpty, key)
-            XCTAssertEqual(placeholders(value), placeholders(chinese[key]!), key)
-            XCTAssertEqual(placeholders(value), placeholders(traditional[key]!), key)
+            XCTAssertFalse(zhHans.isEmpty, key)
+            XCTAssertFalse(zhHant.isEmpty, key)
+            let expected = placeholders(value)
+            XCTAssertEqual(expected, placeholders(zhHans), key)
+            XCTAssertEqual(expected, placeholders(zhHant), key)
+            if !expected.isEmpty {
+                for localized in [value, zhHans, zhHant] {
+                    let stripped = regex.stringByReplacingMatches(
+                        in: localized.replacingOccurrences(of: "%%", with: ""),
+                        range: NSRange(location: 0, length: localized.replacingOccurrences(of: "%%", with: "").utf16.count),
+                        withTemplate: ""
+                    )
+                    XCTAssertFalse(stripped.contains("%"), "Unescaped % in \(key): \(localized)")
+                }
+            }
         }
     }
 
     func testSystemLanguageMatchingAndFallback() {
+        let actualLocalizations = L10n.resourceBundle.localizations
+        XCTAssertFalse(actualLocalizations.isEmpty)
         let supported = ["en", "zh-Hans", "zh-Hant"]
         XCTAssertEqual(Bundle.preferredLocalizations(from: supported, forPreferences: ["en-GB"]).first, "en")
         XCTAssertEqual(Bundle.preferredLocalizations(from: supported, forPreferences: ["zh-CN"]).first, "zh-Hans")
         XCTAssertEqual(Bundle.preferredLocalizations(from: supported, forPreferences: ["zh-TW"]).first, "zh-Hant")
         XCTAssertEqual(Bundle.preferredLocalizations(from: supported, forPreferences: ["fr-FR"]).first, "en")
+        XCTAssertNotNil(L10n.bundle(for: "en"))
+        XCTAssertNotNil(L10n.bundle(for: "zh-Hans"))
+        XCTAssertNotNil(L10n.bundle(for: "zh-Hant"))
+        XCTAssertNil(L10n.bundle(for: "fr-FR"))
+        XCTAssertNotNil(L10n.resourceBundle.url(forResource: "Localizable", withExtension: "strings", subdirectory: "zh-hans.lproj")
+                        ?? L10n.resourceBundle.url(forResource: "Localizable", withExtension: "strings", subdirectory: "zh-Hans.lproj"))
     }
     func testSwitchingLanguageUpdatesExistingSnapshotsAndErrors() throws {
         let previous = L10n.language

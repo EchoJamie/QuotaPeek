@@ -3,19 +3,48 @@ import AppKit
 import QuotaPeekCore
 
 extension Provider {
-    var tint: Color { switch self { case .codex: return .indigo; case .minimax: return .teal; case .deepseek: return .blue; case .antigravity: return .purple } }
+    func tint(for colorScheme: ColorScheme) -> Color {
+        if colorScheme == .dark {
+            switch self {
+            case .codex: return Color(red: 0.56, green: 0.60, blue: 1.0)
+            case .minimax: return Color(red: 0.28, green: 0.85, blue: 0.85)
+            case .deepseek: return Color(red: 0.42, green: 0.68, blue: 1.0)
+            case .antigravity: return Color(red: 0.78, green: 0.56, blue: 1.0)
+            }
+        }
+        switch self {
+        case .codex: return Color(red: 0.28, green: 0.27, blue: 0.78)
+        case .minimax: return Color(red: 0.00, green: 0.44, blue: 0.47)
+        case .deepseek: return Color(red: 0.06, green: 0.36, blue: 0.78)
+        case .antigravity: return Color(red: 0.46, green: 0.18, blue: 0.72)
+        }
+    }
 }
 
 struct MenuPanel: View {
+    private static let cardSpacing: CGFloat = 10
     @ObservedObject var model: AppModel
     @State private var contentHeight: CGFloat = 1
     @State private var reorder: ReorderDrag?
+    @State private var suppressReorderUntilDragEnd = false
+    @GestureState private var isDragging = false
     @State private var cardFrames: [Provider: CGRect] = [:]
+    @State private var cardListMinY: CGFloat = 0
+    @State private var screenHeight: CGFloat = NSScreen.main?.visibleFrame.height ?? 800
+    @State private var rateLimitWakeDate: Date?
     private var maximumCardsHeight: CGFloat {
-        max(120, (NSScreen.main?.visibleFrame.height ?? 800) - 150)
+        max(120, screenHeight - 150)
+    }
+    static func nextRateLimitExpiry(in states: [Provider: ProviderState], visible: Set<Provider>, after now: Date) -> Date? {
+        visible.compactMap { provider -> Date? in
+            guard let state = states[provider], state.isRateLimited(at: now), let retryAt = state.retryAt else { return nil }
+            return retryAt
+        }.min()
     }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now: Date = { _ = context.date; _ = rateLimitWakeDate; return Date() }()
+            let nextExpiry = Self.nextRateLimitExpiry(in: model.coordinator.states, visible: model.visibleProviders, after: now)
             VStack(spacing: 0) {
                 HStack {
                     Text(verbatim: "QuotaPeek").font(.system(size: 20, weight: .semibold))
@@ -27,83 +56,144 @@ struct MenuPanel: View {
                         .frame(width: 36, height: 36)
                         .accessibilityHidden(true)
                 }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
-                ScrollView {
-                    VStack(spacing: 10) {
-                        let cards = model.visibleCards()
-                        if cards.isEmpty {
-                            EmptyGuideCard()
-                        } else {
-                            ForEach(cards) { provider in
-                                let isDragged = reorder?.provider == provider
-                                ProviderCard(model: model, provider: provider, now: context.date)
-                                    .offset(y: reorderOffset(for: provider))
-                                    .scaleEffect(isDragged ? 1.03 : 1)
-                                    .shadow(color: isDragged ? Color.black.opacity(0.28) : Color.clear, radius: 9, y: 3)
-                                    .zIndex(isDragged ? 1 : 0)
-                                    .background(GeometryReader { geometry in
-                                        Color.clear.preference(key: CardFrameKey.self, value: [provider: geometry.frame(in: .named("cardList"))])
-                                    })
-                                    .animation(.spring(response: 0.28, dampingFraction: 0.85), value: reorder?.targetIndex)
-                                    .animation(.spring(response: 0.28, dampingFraction: 0.85), value: model.visibleCards())
-                                    .gesture(reorderGesture(for: provider))
-                            }
-                            if cards.count > 1 {
-                                Text(L10n.text("拖动卡片可调整顺序"))
-                                    .font(.system(size: 10)).foregroundStyle(.tertiary)
-                                    .frame(maxWidth: .infinity)
-                                    .accessibilityHidden(true)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: Self.cardSpacing) {
+                            let cards = model.visibleCards()
+                            if cards.isEmpty {
+                                EmptyGuideCard(model: model)
+                            } else {
+                                ForEach(Array(cards.enumerated()), id: \.element) { index, provider in
+                                    let isDragged = reorder?.provider == provider
+                                    ProviderCard(model: model, provider: provider, now: now,
+                                                 canMoveUp: index > 0, canMoveDown: index + 1 < cards.count)
+                                        .id(provider)
+                                        .offset(y: reorderOffset(for: provider))
+                                        .scaleEffect(isDragged ? 1.03 : 1)
+                                        .shadow(color: isDragged ? Color.black.opacity(0.28) : Color.clear, radius: 9, y: 3)
+                                        .zIndex(isDragged ? 1 : 0)
+                                        .background(GeometryReader { geometry in
+                                            Color.clear.preference(key: CardFrameKey.self, value: [provider: geometry.frame(in: .named("cardList"))])
+                                        })
+                                        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: reorder?.targetIndex)
+                                        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: model.visibleCards())
+                                        .gesture(reorderGesture(for: provider))
+                                }
+                                if cards.count > 1 {
+                                    Text(L10n.text("拖动卡片可调整顺序"))
+                                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity)
+                                        .accessibilityHidden(true)
+                                }
                             }
                         }
-                    }
-                    .coordinateSpace(name: "cardList")
-                    .padding(.horizontal, 14).padding(.bottom, 8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onPreferenceChange(CardFrameKey.self) { cardFrames = $0 }
-                    .background(GeometryReader { geometry in
-                        Color.clear.preference(key: CardsHeightKey.self, value: geometry.size.height)
-                    })
-                }.frame(height: min(contentHeight, maximumCardsHeight))
-                    .onPreferenceChange(CardsHeightKey.self) { height in
-                        let rounded = ceil(height)
-                        if rounded > 0 && abs(contentHeight - rounded) > 0.5 {
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) { contentHeight = rounded }
+                        .coordinateSpace(name: "cardList")
+                        .padding(.horizontal, 14).padding(.bottom, 8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onPreferenceChange(CardFrameKey.self) { frames in
+                            cardFrames = frames
+                            if let drag = reorder,
+                               Self.shouldCancelReorder(originalOrder: drag.originalOrder, slotFrames: drag.slotFrames, currentFrames: frames) {
+                                cancelActiveReorder()
+                            }
                         }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.hidden)
-                    .focusable(false)
+                        .background(GeometryReader { geometry in
+                            Color.clear
+                                .preference(key: CardsHeightKey.self, value: geometry.size.height)
+                                .preference(key: ScrollOriginKey.self, value: geometry.frame(in: .named("menuScrollArea")).minY)
+                        })
+                    }.coordinateSpace(name: "menuScrollArea")
+                        .frame(height: min(contentHeight, maximumCardsHeight))
+                        .onPreferenceChange(ScrollOriginKey.self) { cardListMinY = $0 }
+                        .onPreferenceChange(CardsHeightKey.self) { height in
+                            let rounded = ceil(height)
+                            if rounded > 0 && abs(contentHeight - rounded) > 0.5 {
+                                var transaction = Transaction(animation: nil)
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) { contentHeight = rounded }
+                            }
+                        }
+                        .onChange(of: reorder?.targetIndex) { oldIndex, newIndex in
+                            guard let drag = reorder, let oldIndex, let newIndex, oldIndex != newIndex,
+                                  drag.slotFrames.indices.contains(newIndex) else { return }
+                            let viewport = min(contentHeight, maximumCardsHeight)
+                            let frame = drag.slotFrames[newIndex]
+                            if newIndex > oldIndex && (frame.maxY + cardListMinY) > viewport {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(drag.originalOrder[newIndex], anchor: .bottom)
+                                }
+                            } else if newIndex < oldIndex && (frame.minY + cardListMinY) < 0 {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(drag.originalOrder[newIndex], anchor: .top)
+                                }
+                            }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.hidden)
+                }
                 Divider()
                 HStack(spacing: 14) {
                     Button { model.refresh() } label: { Label(L10n.text("刷新"), systemImage: "arrow.clockwise") }
-                        .focusable(false)
-                        .disabled(model.isDemo || model.coordinator.states.values.allSatisfy { !$0.configured || $0.isRefreshing })
+                        .disabled(model.isDemo || model.visibleProviders.isEmpty || model.visibleProviders.allSatisfy {
+                            guard let state = model.coordinator.states[$0] else { return true }
+                            return state.isRefreshing || state.isRateLimited(at: now)
+                        })
                         .help(L10n.text("刷新已配置的平台"))
                     Spacer()
                     Button { model.openSettings() } label: { Label(L10n.text("设置"), systemImage: "gearshape") }
-                        .focusable(false)
                     Button { model.shutdown(); NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                        .focusable(false)
                         .help(L10n.text("退出 QuotaPeek")).accessibilityLabel(L10n.text("退出 QuotaPeek"))
                 }.buttonStyle(.borderless).font(.system(size: 12)).padding(.horizontal, 18).padding(.vertical, 12)
             }
             .frame(width: 380)
             .environment(\.locale, L10n.locale)
-            .focusEffectDisabled()
-            .disclosureGroupStyle(NonFocusableDisclosureStyle())
+            .disclosureGroupStyle(StandardDisclosureStyle())
             .background(MenuBackdrop())
+            .background(WindowScreenReader(screenHeight: $screenHeight))
+            .onDisappear {
+                reorder = nil
+                suppressReorderUntilDragEnd = false
+                rateLimitWakeDate = nil
+            }
+            .task(id: nextExpiry) {
+                guard let expiry = nextExpiry else { return }
+                let delay = expiry.timeIntervalSinceNow + 0.05
+                if delay > 0 {
+                    let nanoseconds = UInt64(min(delay, 3605) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: nanoseconds)
+                }
+                guard !Task.isCancelled else { return }
+                rateLimitWakeDate = Date()
+            }
+            .onChange(of: isDragging) { _, dragging in
+                guard !dragging else { return }
+                suppressReorderUntilDragEnd = false
+                DispatchQueue.main.async {
+                    if !isDragging { reorder = nil }
+                }
+            }
+            .onChange(of: model.visibleCards()) { _, _ in cancelActiveReorder() }
         }
     }
     // MARK: - 拖拽排序（空槽补位活排序）
 
+    private func cancelActiveReorder() {
+        if isDragging || reorder != nil {
+            suppressReorderUntilDragEnd = isDragging
+        }
+        reorder = nil
+    }
+
     private func reorderGesture(for provider: Provider) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named("cardList"))
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("menuScrollArea"))
+            .updating($isDragging) { _, state, _ in state = true }
             .onChanged { value in
+                guard !suppressReorderUntilDragEnd else { return }
                 if var drag = reorder, drag.provider == provider {
-                    drag.translation = value.translation.height
+                    drag.rawTranslation = value.translation.height
+                    let contentTranslation = drag.rawTranslation - (cardListMinY - drag.initialScrollOriginY)
                     // 空槽跟随被拖卡片中心：落入哪个槽位范围，空槽就移到哪
-                    let center = drag.slotFrames[drag.fromIndex].midY + drag.translation
+                    let center = drag.slotFrames[drag.fromIndex].midY + contentTranslation
                     if let hit = drag.slotFrames.firstIndex(where: { center >= $0.minY && center <= $0.maxY }) {
                         drag.targetIndex = hit
                     } else if center < drag.slotFrames[0].minY {
@@ -118,11 +208,16 @@ struct MenuPanel: View {
                           cardFrames[provider] != nil, cards.allSatisfy({ cardFrames[$0] != nil }) else { return }
                     reorder = ReorderDrag(provider: provider, originalOrder: cards, fromIndex: from,
                         slotFrames: cards.compactMap { cardFrames[$0] }, targetIndex: from,
-                        translation: value.translation.height)
+                        initialScrollOriginY: cardListMinY, rawTranslation: value.translation.height)
                 }
             }
             .onEnded { _ in
-                guard let drag = reorder else { return }
+                let suppressed = suppressReorderUntilDragEnd
+                suppressReorderUntilDragEnd = false
+                guard !suppressed, let drag = reorder else {
+                    reorder = nil
+                    return
+                }
                 if drag.targetIndex == drag.fromIndex {
                     // 未换出原槽位：剩余残距以弹簧回落
                     reorder = nil
@@ -140,17 +235,38 @@ struct MenuPanel: View {
             }
     }
 
-    /// 被拖卡片跟手（纯手指位移）；其余卡片围绕空槽各让一位，动画由 .animation(value: targetIndex) 驱动。
+    /// 被拖卡片跟手（纯手指位移）；其余卡片按被拖卡片高度加间距统一让位，兼容不等高卡片。
     private func reorderOffset(for provider: Provider) -> CGFloat {
         guard let drag = reorder else { return 0 }
-        if drag.provider == provider { return drag.translation }
+        if drag.provider == provider { return drag.rawTranslation - (cardListMinY - drag.initialScrollOriginY) }
         guard let index = drag.originalOrder.firstIndex(of: provider) else { return 0 }
-        let from = drag.fromIndex, gap = drag.targetIndex
+        return Self.reorderOffset(
+            index: index,
+            from: drag.fromIndex,
+            gap: drag.targetIndex,
+            draggedHeight: drag.slotFrames[drag.fromIndex].height,
+            spacing: Self.cardSpacing
+        )
+    }
+
+    static func shouldCancelReorder(
+        originalOrder: [Provider],
+        slotFrames: [CGRect],
+        currentFrames: [Provider: CGRect]
+    ) -> Bool {
+        guard originalOrder.count == slotFrames.count else { return true }
+        return zip(originalOrder, slotFrames).contains { provider, slot in
+            guard let current = currentFrames[provider] else { return true }
+            return abs(current.height - slot.height) > 0.5
+        }
+    }
+
+    static func reorderOffset(index: Int, from: Int, gap: Int, draggedHeight: CGFloat, spacing: CGFloat = 10) -> CGFloat {
         if from < gap && index > from && index <= gap {
-            return drag.slotFrames[index - 1].minY - drag.slotFrames[index].minY
+            return -(draggedHeight + spacing)
         }
         if from > gap && index >= gap && index < from {
-            return drag.slotFrames[index + 1].minY - drag.slotFrames[index].minY
+            return draggedHeight + spacing
         }
         return 0
     }
@@ -210,6 +326,8 @@ private struct ProviderCard: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let provider: Provider
     let now: Date
+    let canMoveUp: Bool
+    let canMoveDown: Bool
     private var state: ProviderState { model.coordinator.states[provider] ?? ProviderState() }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -218,7 +336,7 @@ private struct ProviderCard: View {
                     .frame(width: 29, height: 29)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.title).font(.system(size: 13, weight: .semibold))
-                    if let snapshot = state.snapshot {
+                    if let snapshot = state.snapshot, !snapshot.accountLabel.isEmpty {
                         Text(snapshot.accountLabel).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -229,13 +347,14 @@ private struct ProviderCard: View {
                     Text(updatedLabel(snapshot.fetchedAt)).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
-            if let issue = state.issue {
-                Label(issue.errorDescription ?? L10n.text("读取失败"), systemImage: "exclamationmark.circle")
+            if let message = state.issueMessage(at: now) {
+                Label(message, systemImage: "exclamationmark.circle")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if let snapshot = state.snapshot {
                 if state.isStale(at: now) {
-                    Text(L10n.text("旧数据 · 最近更新 %1$@", String(snapshot.fetchedAt.formatted(date: .omitted, time: .shortened))))
+                    Text(L10n.text("旧数据 · 最近更新 %1$@",
+                                   snapshot.fetchedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: L10n.locale))))
                         .font(.caption2).foregroundStyle(.orange)
                 }
                 ForEach(snapshot.metrics.filter { !$0.isExtra }) { metric in
@@ -255,23 +374,46 @@ private struct ProviderCard: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if !state.isRefreshing {
-                        Button(state.configured ? L10n.text("重试") : L10n.text("配置")) {
-                            if state.configured { model.coordinator.refresh(provider, force: true) }
-                            else { model.openSettings() }
-                        }.controlSize(.small).focusable(false)
+                        let rateLimited = state.isRateLimited(at: now)
+                        if state.issue != nil && (state.configured || provider.authentication == .apiKey) {
+                            Button(L10n.text("重试")) {
+                                if state.configured { model.coordinator.refresh(provider, force: true) }
+                                else { model.retryConfiguration(provider) }
+                            }.controlSize(.small)
+                                .disabled(state.configured && rateLimited)
+                            Button(L10n.text("配置")) { model.openSettings(page: .provider(provider)) }
+                                .controlSize(.small)
+                        } else {
+                            Button(state.configured ? L10n.text("重试") : L10n.text("配置")) {
+                                if state.configured { model.coordinator.refresh(provider, force: true) }
+                                else { model.openSettings(page: .provider(provider)) }
+                            }.controlSize(.small)
+                                .disabled(state.configured && rateLimited)
+                        }
                     }
                 }.padding(.vertical, 4)
             }
-            if state.issue == .authentication {
-                Button(L10n.text("更新登录或 Key")) { model.openSettings() }.font(.caption).buttonStyle(.link).focusable(false)
+            if state.issue == .authentication && state.snapshot != nil {
+                HStack(spacing: 12) {
+                    Button(L10n.text("更新登录或 Key")) { model.openSettings(page: .provider(provider)) }.font(.caption).buttonStyle(.link)
+                    if provider.authentication == .localCLI, !state.isRefreshing {
+                        Button(L10n.text("重试")) { model.coordinator.refresh(provider, force: true) }
+                            .font(.caption).buttonStyle(.link)
+                            .disabled(state.isRateLimited(at: now))
+                    }
+                }
             }
         }
         .padding(13)
         .background(menuCardBackground(colorScheme: colorScheme, reduceTransparency: reduceTransparency),
                     in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
-        .accessibilityAction(named: L10n.text("上移")) { model.moveCard(provider, offset: -1) }
-        .accessibilityAction(named: L10n.text("下移")) { model.moveCard(provider, offset: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(provider.title)
+        .accessibilityActions {
+            if canMoveUp { Button(L10n.text("上移")) { model.moveCard(provider, offset: -1) } }
+            if canMoveDown { Button(L10n.text("下移")) { model.moveCard(provider, offset: 1) } }
+        }
     }
     private func updatedLabel(_ date: Date) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
@@ -289,6 +431,7 @@ private func menuCardBackground(colorScheme: ColorScheme, reduceTransparency: Bo
 }
 
 private struct EmptyGuideCard: View {
+    @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var body: some View {
@@ -302,6 +445,9 @@ private struct EmptyGuideCard: View {
             Text(L10n.text("连接服务商后，额度卡片会显示在这里。"))
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            Button(L10n.text("配置")) { model.openSettings() }
+                .controlSize(.small)
+                .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20).padding(.horizontal, 13)
@@ -313,10 +459,12 @@ private struct EmptyGuideCard: View {
 
 private struct MetricRow: View {
     @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     let provider: Provider
     let metric: Metric
     let now: Date
     private var pinned: Bool { model.preferences.pinnedProvider == provider && model.preferences.pinnedMetric == metric.id }
+    private var accent: Color { provider.tint(for: colorScheme) }
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
@@ -326,28 +474,29 @@ private struct MetricRow: View {
                     .monospacedDigit().foregroundStyle(metric.hasExpired(at: now) ? Color.secondary : Color.primary)
                 Button { model.pin(provider, metric: metric) } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 10))
-                        .foregroundStyle(pinned ? provider.tint : Color.secondary.opacity(0.65))
+                        .foregroundStyle(pinned ? accent : Color.secondary.opacity(0.65))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .focusable(false)
-                    .focusEffectDisabled()
+                    .padding(.vertical, -4)
+                    .padding(.trailing, -4)
                     .help(pinned ? L10n.text("取消在状态栏显示") : L10n.text("将%1$@的%2$@显示在菜单栏", String(provider.title), String(metric.title)))
                     .accessibilityLabel(pinned ? L10n.text("取消在状态栏显示") : L10n.text("将%1$@的%2$@显示在菜单栏", String(provider.title), String(metric.title)))
             }
-            if let percent = metric.remainingPercent {
+            if let percent = metric.remainingPercent, percent.isFinite {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.07))
-                        Capsule().fill(metric.hasExpired(at: now) ? Color.gray : (percent <= model.preferences.quotaThreshold ? .orange : provider.tint))
+                        Capsule().fill(metric.hasExpired(at: now) ? Color.gray : (percent <= model.preferences.quotaThreshold ? .orange : accent))
                             .frame(width: geometry.size.width * max(0, min(100, percent)) / 100)
                     }
                 }.frame(height: 4).padding(.vertical, 3)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(metric.title + metric.displayValue)
+                    .accessibilityHidden(true)
             }
             if pinned || metric.resetLabel(at: now) != nil {
                 HStack {
                     if pinned {
-                        Text(L10n.text("正在状态栏显示")).foregroundStyle(provider.tint)
+                        Text(L10n.text("正在状态栏显示")).foregroundStyle(accent)
                     }
                     Spacer(minLength: 4)
                     if let reset = metric.resetLabel(at: now) {
@@ -368,7 +517,7 @@ private struct MetricRow: View {
     }
 }
 
-private struct NonFocusableDisclosureStyle: DisclosureGroupStyle {
+private struct StandardDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -387,8 +536,7 @@ private struct NonFocusableDisclosureStyle: DisclosureGroupStyle {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusable(false)
-            .focusEffectDisabled()
+            .accessibilityValue(L10n.text(configuration.isExpanded ? "已展开" : "已收起"))
             if configuration.isExpanded {
                 configuration.content
                     .transition(.identity)
@@ -405,7 +553,13 @@ private struct ReorderDrag {
     let fromIndex: Int
     let slotFrames: [CGRect]
     var targetIndex: Int
-    var translation: CGFloat
+    let initialScrollOriginY: CGFloat
+    var rawTranslation: CGFloat
+}
+
+private struct ScrollOriginKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct CardFrameKey: PreferenceKey {
@@ -418,4 +572,73 @@ private struct CardFrameKey: PreferenceKey {
 private struct CardsHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct WindowScreenReader: NSViewRepresentable {
+    @Binding var screenHeight: CGFloat
+    func makeNSView(context: Context) -> ScreenProbeView {
+        let view = ScreenProbeView()
+        view.onHeightChange = { height in
+            DispatchQueue.main.async {
+                if abs(screenHeight - height) > 1 { screenHeight = height }
+            }
+        }
+        return view
+    }
+    func updateNSView(_ nsView: ScreenProbeView, context: Context) {
+        nsView.report()
+    }
+    final class ScreenProbeView: NSView {
+        var onHeightChange: ((CGFloat) -> Void)?
+        private weak var observedWindow: NSWindow?
+        private var screenObserver: NSObjectProtocol?
+        private var paramsObserver: NSObjectProtocol?
+        private var clearedInitialFocus = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if observedWindow !== window {
+                if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+                screenObserver = nil
+                observedWindow = window
+                clearedInitialFocus = false
+                if let window {
+                    screenObserver = NotificationCenter.default.addObserver(
+                        forName: NSWindow.didChangeScreenNotification,
+                        object: window,
+                        queue: .main
+                    ) { [weak self] _ in self?.report() }
+                }
+            }
+            if paramsObserver == nil {
+                paramsObserver = NotificationCenter.default.addObserver(
+                    forName: NSApplication.didChangeScreenParametersNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in self?.report() }
+            }
+            if window != nil && !clearedInitialFocus {
+                clearedInitialFocus = true
+                DispatchQueue.main.async { [weak self] in
+                    self?.window?.makeFirstResponder(nil)
+                }
+            }
+            report()
+        }
+
+        override func layout() {
+            super.layout()
+            report()
+        }
+
+        deinit {
+            if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+            if let paramsObserver { NotificationCenter.default.removeObserver(paramsObserver) }
+        }
+
+        func report() {
+            guard let height = window?.screen?.visibleFrame.height, height > 0 else { return }
+            onHeightChange?(height)
+        }
+    }
 }

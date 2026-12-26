@@ -8,7 +8,7 @@ function showTheme(theme) {
   if (!screenshot || !picture) return;
   picture.querySelector('source')?.remove();
   screenshot.src = `/assets/menu-${theme}.png`;
-  screenshot.alt = `QuotaPeek · 量见 ${theme === 'dark' ? '深' : '浅'}色面板演示：Codex 和 MiniMax 剩余额度，以及 DeepSeek 人民币余额`;
+  screenshot.alt = `QuotaPeek · 量见 ${theme === 'dark' ? '深' : '浅'}色面板演示：Codex、MiniMax 和 Antigravity 剩余额度，以及 DeepSeek 人民币余额`;
   for (const button of themeButtons) button.setAttribute('aria-pressed', String(button.dataset.theme === theme));
 }
 
@@ -28,6 +28,8 @@ const questionAnimations = new WeakMap();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function setQuestionExpanded(details, expanded) {
+  const isCurrentlyExpanded = details.dataset.expanded === undefined ? details.open : details.dataset.expanded === 'true';
+  if (isCurrentlyExpanded === expanded && (questionAnimations.has(details) || details.open === expanded)) return;
   const answer = details.querySelector('.question-answer');
   const previous = questionAnimations.get(details);
   const startHeight = answer.getBoundingClientRect().height;
@@ -52,6 +54,10 @@ function setQuestionExpanded(details, expanded) {
 }
 
 for (const details of questions) {
+  details.addEventListener('toggle', () => {
+    if (questionAnimations.has(details)) return;
+    details.dataset.expanded = String(details.open);
+  });
   details.querySelector('summary').addEventListener('click', event => {
     event.preventDefault();
     const expanded = details.dataset.expanded === undefined ? details.open : details.dataset.expanded === 'true';
@@ -63,5 +69,31 @@ for (const details of questions) {
       }
     }
     setQuestionExpanded(details, !expanded);
+  });
+}
+
+function expandHashQuestion(hash = window.location.hash) {
+  if (!hash || hash === '#') return;
+  let target;
+  try {
+    target = document.getElementById(decodeURIComponent(hash.slice(1)));
+  } catch {
+    return;
+  }
+  if (!target || target.tagName !== 'DETAILS') return;
+  for (const other of questions) {
+    if (other !== target && (other.dataset.expanded === 'true' || (other.open && other.dataset.expanded === undefined))) {
+      setQuestionExpanded(other, false);
+    }
+  }
+  setQuestionExpanded(target, true);
+}
+
+expandHashQuestion();
+window.addEventListener('hashchange', () => expandHashQuestion());
+for (const link of document.querySelectorAll('a[href^="#"]')) {
+  link.addEventListener('click', () => {
+    const href = link.getAttribute('href');
+    if (href) expandHashQuestion(href);
   });
 }

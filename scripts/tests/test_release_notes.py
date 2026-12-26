@@ -67,6 +67,27 @@ class ReleaseNotesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.check_version(self.root, "v0.1.0")
 
+    def test_check_release_validates_changelog(self):
+        self.commit("0.1.0", "初始功能")
+        with self.assertRaises(ValueError):
+            release.check_release(self.root, "v0.1.0")
+        (self.root / "CHANGELOG.md").write_text("# 更新记录\n\n## 0.1.0\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            release.check_release(self.root, "v0.1.0")
+        (self.root / "CHANGELOG.md").write_text("# 更新记录\n\n## 0.1.0\n\n- 正式条目。\n", encoding="utf-8")
+        self.assertEqual(release.check_release(self.root, "v0.1.0"), "0.1.0")
+
+    def test_prerelease_and_build_changelog_headers_do_not_match(self):
+        self.commit("0.1.0", "初始功能")
+        for header in ["0.1.0-beta", "0.1.0-rc.1", "0.1.0+build.1", "0.1.0rc1", "0.1.0_beta"]:
+            (self.root / "CHANGELOG.md").write_text(
+                f"# 更新记录\n\n## {header}\n\n- 预发布条目。\n", encoding="utf-8")
+            with self.assertRaises(ValueError, msg=header):
+                release.changelog_section(self.root, "0.1.0")
+        (self.root / "CHANGELOG.md").write_text(
+            "# 更新记录\n\n## 0.1.0 - 2026-12-03\n\n- 正式条目。\n", encoding="utf-8")
+        self.assertIn("正式条目。", release.changelog_section(self.root, "0.1.0"))
+
 
 if __name__ == "__main__":
     unittest.main()

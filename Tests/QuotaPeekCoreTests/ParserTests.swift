@@ -66,7 +66,7 @@ final class ParserTests: XCTestCase {
     }
 
     func testDeepSeekRejectsInvalidMoneyAndDuplicateCurrency() {
-        for amount in ["NaN", "1.2.3", "", "1e99"] {
+        for amount in ["NaN", "1.2.3", "", "1e99", "128.50\n", "\n128.50"] {
             let text = "{\"is_available\":true,\"balance_infos\":[{\"currency\":\"CNY\",\"total_balance\":\"\(amount)\",\"granted_balance\":\"0\",\"topped_up_balance\":\"1\"}]}"
             XCTAssertThrowsError(try UsageParser.deepSeek(json(text), connection: Connection()))
         }
@@ -88,5 +88,78 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(ProviderClient.retryDate("45", now: now), now.addingTimeInterval(45))
         XCTAssertEqual(ProviderClient.retryDate("Thu, 01 Jan 1970 00:01:00 GMT", now: now), now.addingTimeInterval(60))
         XCTAssertEqual(ProviderClient.retryDate("invalid", now: now), now.addingTimeInterval(300))
+    }
+
+    func testMiniMaxRemainsTimeBoundsFallbackAndRounding() throws {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        // 超大 remains_time 与 0 不得产生溢出或立即过期时间
+        let extreme = json(#"{"model_remains":[{"model_name":"general","current_interval_status":1,"current_interval_remaining_percent":50,"remains_time":1e30},{"model_name":"MiniMax-M2.7","current_interval_status":1,"current_interval_remaining_percent":-1,"total_count":0}]}"#)
+        let extremeSnapshot = try UsageParser.miniMax(extreme, connection: Connection(), now: now)
+        XCTAssertEqual(extremeSnapshot.metrics.count, 1)
+        XCTAssertNil(extremeSnapshot.metrics[0].resetsAt)
+
+        let zeroRemains = json(#"{"model_remains":[{"model_name":"general","current_interval_status":1,"current_interval_remaining_percent":50,"remains_time":0}]}"#)
+        let zeroSnapshot = try UsageParser.miniMax(zeroRemains, connection: Connection(), now: now)
+        XCTAssertNil(zeroSnapshot.metrics[0].resetsAt)
+
+        // general 行无效时回退具体文本模型
+        let fallback = json(#"{"model_remains":[{"model_name":"general","current_interval_status":2,"current_interval_remaining_percent":50},{"model_name":"MiniMax-M2.7","current_interval_status":1,"current_interval_total_count":100,"current_interval_usage_count":60}]}"#)
+        let fallbackSnapshot = try UsageParser.miniMax(fallback, connection: Connection(), now: now)
+        XCTAssertEqual(fallbackSnapshot.metrics.map(\.id), ["minimax-m2.7/interval"])
+        XCTAssertEqual(fallbackSnapshot.metrics[0].remainingPercent, 60)
+
+        // 窗口差 1ms 不显示 299 分钟，<1 分钟不显示 0 分钟
+        let msWindow = json(#"{"model_remains":[{"model_name":"general","current_interval_status":1,"current_interval_remaining_percent":80,"start_time":1900000000000,"end_time":1900017999999},{"model_name":"video","current_interval_status":1,"current_interval_remaining_percent":80,"start_time":1900000000000,"end_time":1900000024000}]}"#)
+        let msSnapshot = try UsageParser.miniMax(msWindow, connection: Connection(), now: now)
+        XCTAssertEqual(msSnapshot.metrics[0].title, L10n.text("%1$@小时额度", "5"))
+        XCTAssertEqual(msSnapshot.metrics[1].title, "video · " + L10n.text("当前窗口"))
+    }
+
+    func testCodexToleratesNullBucketAndExtremeResetLabelDoesNotCrash() throws {
+        let data = json(#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":25,"windowDurationMins":300}},"broken":null}}"#)
+        let snapshot = try UsageParser.codex(data, accountID: "a", label: "test")
+        XCTAssertEqual(snapshot.metrics.count, 1)
+        XCTAssertEqual(snapshot.metrics[0].remainingPercent, 75)
+
+        let hugeDate = Date(timeIntervalSince1970: 1e20)
+        let metric = Metric(id: "huge", title: "窗口", remainingPercent: 50, resetsAt: hugeDate)
+        XCTAssertNil(metric.resetLabel(at: Date(timeIntervalSince1970: 1_900_000_000)))
+    }
+
+    func testBalanceFormattingFollowsAppLanguage() {
+        let previous = L10n.language
+        defer { L10n.setLanguage(previous) }
+        let balance = Balance(currency: "CNY", total: Decimal(string: "128.50")!, granted: 0, toppedUp: Decimal(string: "128.50")!, isAvailable: true)
+        L10n.setLanguage(.english)
+        XCTAssertEqual(balance.formatted(), "¥128.50")
+        XCTAssertEqual(L10n.locale.identifier, "en")
+    }
+
+    func testEpochGapCodexEmptyStringsMiniMaxFallbackPrefixesAndNaNMetric() throws {
+        // 秒级异常值位于 (253B, 1T] 区间必须被拒绝
+        let gapData = json(#"{"rateLimits":{"primary":{"usedPercent":10,"resetsAt":500000000000}}}"#)
+        let gapSnapshot = try UsageParser.codex(gapData, accountID: "a", label: "test")
+        XCTAssertNil(gapSnapshot.metrics[0].resetsAt)
+
+        // legacy limitId 与 extra limitName 为空串时回退
+        let emptyNames = json(#"{"rateLimits":{"limitId":" ","primary":{"usedPercent":10}}}"#)
+        let emptySnapshot = try UsageParser.codex(emptyNames, accountID: "a", label: "test")
+        XCTAssertEqual(emptySnapshot.metrics[0].id, "codex/primary")
+        XCTAssertFalse(emptySnapshot.metrics[0].isExtra)
+
+        let extraEmpty = json(#"{"rateLimitsByLimitId":{"spark":{"limitName":" ","primary":{"usedPercent":20}}}}"#)
+        let extraSnapshot = try UsageParser.codex(extraEmpty, accountID: "a", label: "test")
+        XCTAssertEqual(extraSnapshot.metrics[0].title, "spark · " + L10n.text("当前窗口"))
+
+        // MiniMax 无 general 行且有多个具体文本模型时加前缀区分
+        let multiText = json(#"{"model_remains":[{"model_name":"MiniMax-M2.5","current_interval_status":1,"current_interval_remaining_percent":60},{"model_name":"MiniMax-M2.7","current_interval_status":1,"current_interval_remaining_percent":80}]}"#)
+        let multiSnapshot = try UsageParser.miniMax(multiText, connection: Connection())
+        XCTAssertTrue(multiSnapshot.metrics[0].title.hasPrefix("MiniMax-M2.5 · "))
+        XCTAssertTrue(multiSnapshot.metrics[1].title.hasPrefix("MiniMax-M2.7 · "))
+
+        // NaN 百分比不得渲染为 100%
+        let nanMetric = Metric(id: "nan", title: "窗口", remainingPercent: .nan)
+        XCTAssertEqual(nanMetric.compactValue, "—")
+        XCTAssertEqual(nanMetric.displayValue, L10n.text("暂不可用"))
     }
 }

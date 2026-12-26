@@ -68,7 +68,11 @@ jobs:
           security list-keychains -d user -s "$keychain_path"
           rm -f "$certificate_path"
       - name: 构建 Apple Silicon DMG
+        env:
+          QUOTAPEEK_SIGNING_IDENTITY: ${{ secrets.QUOTAPEEK_SIGNING_IDENTITY }}
         run: |
+          set -euo pipefail
+          test "${QUOTAPEEK_SIGNING_IDENTITY:-}" != "-"
           test "$(uname -m)" = arm64
           ./scripts/build-dmg.sh
           test "$(lipo -archs dist/QuotaPeek.app/Contents/MacOS/QuotaPeek)" = arm64
@@ -81,11 +85,16 @@ jobs:
           set -euo pipefail
           # 列表查询失败时直接失败，不把权限或网络错误当成尚未发布。
           existing=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .draft")
-          if [ "$existing" = false ]; then
+          if printf '%s\n' "$existing" | grep -qx 'false'; then
             printf '该版本已经公开发布，拒绝覆盖：%s\n' "$RELEASE_TAG" >&2
             exit 1
           fi
-          if [ -z "$existing" ]; then
+          draft_count=$(printf '%s\n' "$existing" | grep -cx 'true' || true)
+          if [ "$draft_count" -gt 1 ]; then
+            printf '存在多个同标签草稿 Release，请先清理后再重跑：%s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+          if [ "$draft_count" -eq 0 ]; then
             gh release create "$RELEASE_TAG" --verify-tag --draft \
               --title "QuotaPeek $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi

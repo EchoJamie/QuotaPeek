@@ -4,6 +4,9 @@ import LocalAuthentication
 import QuotaPeekCore
 
 enum Keychain {
+    enum SaveError: Error {
+        case existingItemUpdateDenied(UsageError)
+    }
     private static let service = "com.jamie.quotapeek.credentials"
     static func read(_ provider: Provider, interactive: Bool = false) throws -> String? {
         var query = base(provider)
@@ -26,13 +29,21 @@ enum Keychain {
         let query = base(provider)
         let attributes = [kSecValueData as String: Data(key.utf8)]
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        let updatingExisting = status != errSecItemNotFound
         if status == errSecItemNotFound {
             var item = query
             item[kSecValueData as String] = Data(key.utf8)
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             status = SecItemAdd(item as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw UsageError.unavailable(LocalizedText("Key 未保存，请检查钥匙串是否已解锁")) }
+        guard status == errSecSuccess else {
+            if updatingExisting && (status == errSecAuthFailed || status == errSecInteractionNotAllowed || status == errSecUserCanceled) {
+                throw SaveError.existingItemUpdateDenied(
+                    .unavailable(LocalizedText("无法覆盖钥匙串中已有的 Key，请检查钥匙串权限或先移除原有 Key 后再保存"))
+                )
+            }
+            throw UsageError.unavailable(LocalizedText("Key 未保存，请检查钥匙串是否已解锁"))
+        }
     }
     static func remove(_ provider: Provider) throws {
         let status = SecItemDelete(base(provider) as CFDictionary)
