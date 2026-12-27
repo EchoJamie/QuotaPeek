@@ -228,11 +228,7 @@ enum CLIEnvironment {
 
     static func spawnWorkingDirectoryAction(_ actions: inout posix_spawn_file_actions_t?, directory: String) {
         guard !directory.isEmpty else { return }
-        if #available(macOS 26.0, *) {
-            posix_spawn_file_actions_addchdir(&actions, directory)
-        } else {
-            posix_spawn_file_actions_addchdir_np(&actions, directory)
-        }
+        posix_spawn_file_actions_addchdir_np(&actions, directory)
     }
 
     static func exitCode(ofStatus status: Int32) -> Int32 {
